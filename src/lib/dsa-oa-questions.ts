@@ -23,6 +23,7 @@ export interface DsaTestCase {
 export interface DsaOaProblem {
   id: string;
   number: number;
+  leetcodeId?: number;
   displayRank?: number;
   title: string;
   difficulty: "Easy" | "Medium" | "Hard";
@@ -3307,6 +3308,22 @@ const RAW_DSA_OA_PROBLEMS: DsaOaProblem[] = [
 
 const COPRIME_STRIDES = [1, 7, 11, 13, 17, 19, 23, 29];
 
+/**
+ * Sort problems by their canonical source ID and re-index `.number` strictly sequentially
+ * (1, 2, 3, ..., N) while preserving the original LeetCode ID in `.leetcodeId`.
+ */
+export function normalizeSequentialProblemNumbers<
+  T extends { number: number; leetcodeId?: number }
+>(problems: T[]): T[] {
+  return [...problems]
+    .sort((a, b) => (a.leetcodeId ?? a.number) - (b.leetcodeId ?? b.number))
+    .map((p, idx) => ({
+      ...p,
+      leetcodeId: p.leetcodeId ?? p.number,
+      number: idx + 1,
+    }));
+}
+
 function buildCuratedProblemBank(problems: DsaOaProblem[]): DsaOaProblem[] {
   const curated: DsaOaProblem[] = problems.map((p) => ({
     ...p,
@@ -3343,7 +3360,7 @@ function buildCuratedProblemBank(problems: DsaOaProblem[]): DsaOaProblem[] {
     }
   });
 
-  return curated;
+  return normalizeSequentialProblemNumbers(curated);
 }
 
 export const DSA_OA_PROBLEMS: DsaOaProblem[] = buildCuratedProblemBank(RAW_DSA_OA_PROBLEMS);
@@ -3353,7 +3370,9 @@ export function getAllDsaOaProblems(): DsaOaProblem[] {
 }
 
 export function getDsaOaProblemById(id: string): DsaOaProblem | undefined {
-  return DSA_OA_PROBLEMS.find((p) => p.id === id || String(p.number) === id);
+  return DSA_OA_PROBLEMS.find(
+    (p) => p.id === id || String(p.number) === id || String(p.leetcodeId) === id
+  );
 }
 
 export function getDsaOaProblemsByTopic(topic: string): DsaOaProblem[] {

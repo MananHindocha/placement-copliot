@@ -84,11 +84,20 @@ export default function DsaProblemWorkspace({
   allProblems,
   backHref = "/interview/dsa",
 }: DsaProblemWorkspaceProps) {
-  // Navigation indexes
-  const sortedProblems = [...allProblems].sort((a, b) => a.number - b.number);
+  // Navigation indexes & sequential display serial
+  const sortedProblems = [...allProblems].sort(
+    (a, b) => (a.displayRank ?? a.number) - (b.displayRank ?? b.number)
+  );
   const currentIdx = sortedProblems.findIndex((p) => p.id === problem.id || p.number === problem.number);
+  const displaySerial = problem.displayRank ?? (currentIdx >= 0 ? currentIdx + 1 : problem.number);
   const prevProblem = currentIdx > 0 ? sortedProblems[currentIdx - 1] : null;
   const nextProblem = currentIdx < sortedProblems.length - 1 ? sortedProblems[currentIdx + 1] : null;
+  const buildProblemHref = (target: DsaOaProblem) =>
+    target.id.startsWith("liquidslr-")
+      ? `/interview/dsa/${encodeURIComponent(target.id)}${
+          target.companyTags?.[0] ? `?company=${encodeURIComponent(target.companyTags[0])}` : ""
+        }`
+      : `/interview/dsa/${target.number}`;
 
   // Language & Code State
   const [selectedLanguage, setSelectedLanguageState] = useState<"cpp" | "java" | "python" | "typescript">("python");
@@ -221,7 +230,7 @@ export default function DsaProblemWorkspace({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           problemId: problem.id,
-          problemTitle: `#${problem.number}. ${problem.title}`,
+          problemTitle: `#${displaySerial}. ${problem.title}`,
           problemStatement: problem.problemStatement,
           language: selectedLanguage,
           sourceCode: currentDsaCode,
@@ -254,7 +263,7 @@ export default function DsaProblemWorkspace({
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              problemTitle: `#${problem.number}. ${problem.title}`,
+              problemTitle: `#${displaySerial}. ${problem.title}`,
               problemTopic: problem.topic,
               problemDescription: problem.problemStatement,
               language: selectedLanguage,
@@ -419,7 +428,7 @@ export default function DsaProblemWorkspace({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           mode: "EVALUATE_FOLLOWUP",
-          problemTitle: `#${problem.number}. ${problem.title}`,
+          problemTitle: `#${displaySerial}. ${problem.title}`,
           problemTopic: problem.topic,
           code: currentDsaCode,
           originalFollowUpQuestion: activeQuestion,
@@ -562,7 +571,7 @@ export default function DsaProblemWorkspace({
 
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-xl sm:text-2xl font-bold text-[#F5F5F5] tracking-tight flex items-center gap-2.5">
-              <span className="font-mono text-[#A78BFA] font-semibold tabular-nums">#{problem.number}.</span>
+              <span className="font-mono text-[#A78BFA] font-semibold tabular-nums">#{displaySerial}.</span>
               <span>{problem.title}</span>
             </h1>
 
@@ -589,9 +598,9 @@ export default function DsaProblemWorkspace({
         <div className="flex items-center gap-2 shrink-0">
           {prevProblem ? (
             <Link
-              href={`/interview/dsa/${prevProblem.number}`}
+              href={buildProblemHref(prevProblem)}
               className="px-3 py-1.5 rounded-lg bg-[#121212] hover:bg-[#1A1A1A] border border-[#292929] text-xs font-medium text-[#F5F5F5] transition-colors flex items-center gap-1.5"
-              title={`Previous: #${prevProblem.number}. ${prevProblem.title}`}
+              title={`Previous: #${prevProblem.displayRank ?? prevProblem.number}. ${prevProblem.title}`}
             >
               <ChevronLeft className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Prev Problem</span>
@@ -616,9 +625,9 @@ export default function DsaProblemWorkspace({
 
           {nextProblem ? (
             <Link
-              href={`/interview/dsa/${nextProblem.number}`}
+              href={buildProblemHref(nextProblem)}
               className="px-3 py-1.5 rounded-lg bg-[#121212] hover:bg-[#1A1A1A] border border-[#292929] text-xs font-medium text-[#F5F5F5] transition-colors flex items-center gap-1.5"
-              title={`Next: #${nextProblem.number}. ${nextProblem.title}`}
+              title={`Next: #${nextProblem.displayRank ?? nextProblem.number}. ${nextProblem.title}`}
             >
               <span className="hidden sm:inline">Next Problem</span>
               <ChevronRight className="w-3.5 h-3.5" />

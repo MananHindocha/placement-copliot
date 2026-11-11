@@ -354,7 +354,8 @@ export default function DsaProblemsetPage() {
         const matchesNumber =
           rankNum.toString().includes(q) ||
           `#${rankNum}`.includes(q) ||
-          p.number.toString().includes(q);
+          p.number.toString().includes(q) ||
+          (p.leetcodeId?.toString().includes(q) ?? false);
         const matchesTitle = p.title.toLowerCase().includes(q);
         const matchesTopic =
           p.topic.toLowerCase().includes(q) ||
@@ -786,7 +787,10 @@ export default function DsaProblemsetPage() {
                 filteredAndSortedProblems.map((p, idx) => {
                   const status = getStatus(p.number);
                   const isEven = idx % 2 === 0;
-                  const rankNum = p.displayRank ?? p.number;
+                  const rankNum =
+                    sortBy === "number_desc"
+                      ? filteredAndSortedProblems.length - idx
+                      : idx + 1;
                   const solveHref = p.id.startsWith("liquidslr-")
                     ? `/interview/dsa/${encodeURIComponent(p.id)}?company=${encodeURIComponent(
                         selectedCompany !== "all" ? selectedCompany : p.companyTags[0] || "Google"
