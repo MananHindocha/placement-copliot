@@ -1,5 +1,6 @@
 import type { ConfidenceTier, ToolExecutionResult } from "./types";
 import { createPersistentFallbackDbClient } from "./orchestrator";
+import { initializeBktSkill, updateBktSkill } from "@/lib/ml/bkt-engine";
 
 export type { ConfidenceTier };
 export type ClaimedLevel = "LOW" | "MEDIUM" | "HIGH";
@@ -254,6 +255,15 @@ export async function update_skill_evidence(
   const claimedLevel: "LOW" | "MEDIUM" | "HIGH" = existing?.claimed_level || "HIGH";
   const { previousTier, nextTier, bluffRisk } = computeDampedConfidence(currentTier, args.verdict, claimedLevel);
 
+  // Bayesian Knowledge Tracing (BKT) calculation
+  const bktInitial = initializeBktSkill(
+    args.skillName.trim(),
+    claimedLevel,
+    existing?.mastery_probability
+  );
+  const obsScore = args.verdict === "POSITIVE" ? 88 : 32;
+  const { nextState: bktNext } = updateBktSkill(bktInitial, obsScore);
+
   const prevLog = Array.isArray(existing?.evidence_log) ? existing.evidence_log : [];
   const updatedLog = [
     {
@@ -273,7 +283,10 @@ export async function update_skill_evidence(
         skill_name: existing?.skill_name || args.skillName.trim(),
         claimed_level: claimedLevel,
         verified_confidence: nextTier,
-        bluff_risk: bluffRisk,
+        bluff_risk: bluffRisk || bktNext.isBluffSuspect,
+        mastery_probability: bktNext.masteryProbability,
+        bluff_risk_score: bktNext.bluffRisk,
+        irt_theta: bktNext.irtTheta,
         evidence_log: updatedLog,
         updated_at: new Date().toISOString(),
       },
@@ -291,12 +304,15 @@ export async function update_skill_evidence(
 
   return {
     success: true,
-    summary: `Updated "${savedRow.skill_name}" confidence: ${previousTier} -> ${nextTier} (Bluff Risk: ${bluffRisk}).`,
+    summary: `Updated "${savedRow.skill_name}" confidence: ${previousTier} -> ${nextTier} (BKT Mastery: ${Math.round(bktNext.masteryProbability * 100)}%, Bluff Risk: ${bktNext.bluffRisk}).`,
     data: {
       skillName: savedRow.skill_name,
       previousTier,
       nextTier,
-      bluffRisk,
+      bluffRisk: bluffRisk || bktNext.isBluffSuspect,
+      masteryProbability: bktNext.masteryProbability,
+      bluffRiskScore: bktNext.bluffRisk,
+      irtTheta: bktNext.irtTheta,
       latestCitation: args.evidenceCitation,
     },
   };

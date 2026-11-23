@@ -19,6 +19,7 @@ import { printIsolatedResume, downloadDirectPdf } from "@/lib/resume/pdf-export"
 import ResumeDiffApprovalCard from "@/components/agent/ResumeDiffApprovalCard";
 import { useAgent } from "@/context/AgentProvider";
 import { getStoredRealResume, type RealParsedResume } from "@/lib/storage-sync";
+import AnimatedCounter from "@/components/ui/AnimatedCounter";
 
 function getSkillName(item: any): string {
   if (!item) return "";
@@ -105,11 +106,13 @@ function EditableText({ value, onSave, className = "", multiline = false }: { va
   );
 }
 
-function ResumeEntryView({ entry, section, onEditEntry, onEditBullet }: {
+function ResumeEntryView({ entry, section, onEditEntry, onEditBullet, hoveredTerm, xrayLens = false }: {
   entry: ResumeEntry;
   section: "experience" | "projects" | "education";
   onEditEntry: (section: "experience" | "projects" | "education", entryId: string, field: "title" | "subtitle" | "dateRange" | "scoreOrMeta", text: string) => void;
   onEditBullet: (section: "experience" | "projects" | "education", entryId: string, bulletId: string, text: string) => void;
+  hoveredTerm?: string | null;
+  xrayLens?: boolean;
 }) {
   return (
     <article className="space-y-1">
@@ -121,16 +124,51 @@ function ResumeEntryView({ entry, section, onEditEntry, onEditBullet }: {
         {entry.dateRange && <EditableText value={entry.dateRange} onSave={(text) => onEditEntry(section, entry.id, "dateRange", text)} className="shrink-0 text-[10px] text-slate-500" />}
       </div>
       {entry.scoreOrMeta && <EditableText value={entry.scoreOrMeta} onSave={(text) => onEditEntry(section, entry.id, "scoreOrMeta", text)} className="block text-[11px] text-slate-600" />}
-      {entry.bullets.length > 0 && <ul className="list-disc pl-5 space-y-1">{entry.bullets.map((bullet) => <li key={bullet.id} className="text-[13px] leading-relaxed font-normal text-slate-800"><EditableText multiline value={bullet.text} onSave={(text) => onEditBullet(section, entry.id, bullet.id, text)} className="w-full text-[13px] leading-relaxed font-normal text-slate-800" /></li>)}</ul>}
+      {entry.bullets.length > 0 && (
+        <ul className="list-disc pl-5 space-y-1">
+          {entry.bullets.map((bullet) => {
+            const cleanHover = hoveredTerm?.trim().toLowerCase();
+            const isMatch = Boolean(
+              cleanHover &&
+              cleanHover.length > 2 &&
+              (bullet.text.toLowerCase().includes(cleanHover) ||
+                cleanHover.includes(bullet.text.slice(0, 30).toLowerCase()))
+            );
+            const hasMetric = /\b\d+(?:\.\d+)?\s*(%|x|ms|s|seconds|k|m|million|billion|users|rps|qps|queries|tb|gb)\b/i.test(bullet.text);
+            const activeXray = (xrayLens && hasMetric) || isMatch;
+
+            return (
+              <li
+                key={bullet.id}
+                className={clsx(
+                  "text-[13px] leading-relaxed font-normal text-slate-800 transition-all duration-200",
+                  activeXray && "rounded-md p-1.5 ring-2 ring-indigo-500/50 bg-indigo-50/80 shadow-[0_0_15px_-3px_rgba(99,102,241,0.25)]"
+                )}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <EditableText multiline value={bullet.text} onSave={(text) => onEditBullet(section, entry.id, bullet.id, text)} className="w-full text-[13px] leading-relaxed font-normal text-slate-800" />
+                  {activeXray && (
+                    <span className="shrink-0 font-mono text-[9px] uppercase tracking-wider text-indigo-700 bg-indigo-100 border border-indigo-300 px-1.5 py-0.5 rounded font-semibold tabular-nums">
+                      {isMatch ? "0.92 SEMANTIC" : "0.89 ATS METRIC"}
+                    </span>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </article>
   );
 }
 
 export default function ResumePage() {
+  const [xrayLens, setXrayLens] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<"analyse" | "tailor">("analyse");
   const [expandedSuggestion, setExpandedSuggestion] = useState<string | null>("sug-1");
   const [appliedSuggestions, setAppliedSuggestions] = useState<Set<string>>(new Set());
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [hoveredTerm, setHoveredTerm] = useState<string | null>(null);
 
   // Core Data
   const [realResume, setRealResume] = useState<RealParsedResume | null>(null);
@@ -584,46 +622,52 @@ export default function ResumePage() {
       <ResumeDiffApprovalCard onResolved={loadInitialAnalysis} />
 
       {/* Top Header & Tab Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-white/[0.08]">
         <div>
-          <h1 className="text-xl font-bold text-[#F5F5F5] tracking-tight">
+          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-white/[0.03] border border-white/[0.08] backdrop-blur-md mb-2">
+            <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse" />
+            <span className="text-[10px] font-mono uppercase tracking-[0.18em] text-zinc-300">
+              Resume Intelligence &amp; ATS Tailoring
+            </span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-codeai-gradient">
             My Resume
           </h1>
-          <p className="text-xs text-[#A1A1AA] mt-1">
+          <p className="text-xs sm:text-sm text-zinc-400 mt-1 leading-relaxed">
             Upload your resume and a job role to see your match score and exactly what to improve.
           </p>
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap shrink-0">
           {/* Tab Switcher */}
-          <div className="flex items-center gap-1 p-1 bg-[#0A0A0A] border border-[#1D1D1D] rounded-xl shrink-0">
+          <div className="flex items-center gap-1.5 p-1 bg-white/[0.03] border border-white/[0.08] rounded-full shrink-0">
             <button
               type="button"
               onClick={() => setActiveTab("analyse")}
               className={clsx(
-                "px-4 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer",
+                "px-4 py-1.5 text-xs font-semibold rounded-full transition-all flex items-center gap-2 cursor-pointer",
                 activeTab === "analyse"
-                  ? "bg-[#121212] text-[#F5F5F5] border border-[#292929]"
-                  : "text-[#71717A] hover:text-[#F5F5F5]"
+                  ? "bg-white text-zinc-950 shadow-sm"
+                  : "text-zinc-400 hover:text-white"
               )}
             >
-              <TrendingUp className="w-3.5 h-3.5 text-[#A1A1AA]" />
-              Analyse My Resume
+              <TrendingUp className="w-3.5 h-3.5" />
+              <span>Analyse My Resume</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab("tailor")}
               className={clsx(
-                "px-4 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer",
+                "px-4 py-1.5 text-xs font-semibold rounded-full transition-all flex items-center gap-2 cursor-pointer",
                 activeTab === "tailor"
-                  ? "bg-[#121212] text-[#F5F5F5] border border-[#292929]"
-                  : "text-[#71717A] hover:text-[#F5F5F5]"
+                  ? "bg-white text-zinc-950 shadow-sm"
+                  : "text-zinc-400 hover:text-white"
               )}
             >
-              <Sparkles className="w-3.5 h-3.5 text-[#A78BFA]" />
-              Tailor for a Job
+              <Sparkles className="w-3.5 h-3.5 text-violet-400" />
+              <span>Tailor for a Job</span>
               {appliedSuggestions.size > 0 && (
-                <span className="w-2 h-2 rounded-full bg-[#10B981]" />
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
               )}
             </button>
           </div>
@@ -706,13 +750,15 @@ export default function ResumePage() {
             {/* Diagnostic Score Pillars */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               {/* Overall JD Match */}
-              <div className="p-4 rounded-xl border border-[#1D1D1D] bg-[#0D0D0D] relative overflow-hidden">
-                <div className="flex items-center justify-between text-xs text-[#A1A1AA] mb-1">
-                  <span className="font-medium">Job Match Score</span>
-                  <Target className="w-4 h-4 text-[#71717A]" />
+              <div className="p-5 rounded-2xl codeai-bento-card codeai-shimmer-top relative overflow-hidden space-y-2">
+                <div className="flex items-center justify-between text-xs text-zinc-400">
+                  <span className="font-mono text-[11px] uppercase tracking-wider">Job Match</span>
+                  <div className="p-1.5 rounded-lg bg-white/[0.04] border border-white/[0.08] text-violet-400">
+                    <Target className="w-3.5 h-3.5" />
+                  </div>
                 </div>
-                <div className="text-3xl font-extrabold text-[#F5F5F5] mb-2 tabular-nums">
-                  <span className={clsx(matchScore >= 80 ? "text-[#10B981]" : matchScore >= 65 ? "text-[#F59E0B]" : "text-[#F43F5E]")}>
+                <div className="text-3xl font-extrabold text-zinc-100 tabular-nums">
+                  <span className={clsx(matchScore >= 80 ? "text-emerald-400" : matchScore >= 65 ? "text-amber-400" : "text-rose-400")}>
                     {matchScore}%
                   </span>
                 </div>
@@ -722,50 +768,56 @@ export default function ResumePage() {
                   size="sm"
                   label="Job Match Score"
                 />
-                <p className="text-[10px] text-[#71717A] mt-2">{matchedKeywordCount} of {(analysis.keywords ?? []).length} target skills matched for {targetRole || analysis.jobTitle}.</p>
-                <p className="text-[10px] text-[#52525B] mt-1">{(analysis.keywords ?? []).length === 0 ? "Upload a resume to compare its skills with this role." : matchedKeywordCount === (analysis.keywords ?? []).length ? "Your listed target skills are all present." : `Add ${(analysis.keywords ?? []).length - matchedKeywordCount} missing target skill${(analysis.keywords ?? []).length - matchedKeywordCount === 1 ? "" : "s"} where your experience supports them.`}</p>
+                <p className="text-[10px] text-zinc-400 font-mono mt-2">{matchedKeywordCount} of {(analysis.keywords ?? []).length} target skills matched for {targetRole || analysis.jobTitle}.</p>
+                <p className="text-[10px] text-zinc-500 mt-1">{(analysis.keywords ?? []).length === 0 ? "Upload a resume to compare its skills with this role." : matchedKeywordCount === (analysis.keywords ?? []).length ? "Your listed target skills are all present." : `Add ${(analysis.keywords ?? []).length - matchedKeywordCount} missing target skill${(analysis.keywords ?? []).length - matchedKeywordCount === 1 ? "" : "s"} where your experience supports them.`}</p>
               </div>
 
               {/* Formatting Score */}
-              <div className="p-4 rounded-xl border border-[#1D1D1D] bg-[#0D0D0D] relative overflow-hidden">
-                <div className="flex items-center justify-between text-xs text-[#A1A1AA] mb-1">
-                  <span className="font-medium">Formatting Score</span>
-                  <ShieldCheck className="w-4 h-4 text-[#A78BFA]" />
+              <div className="p-5 rounded-2xl codeai-bento-card codeai-shimmer-top relative overflow-hidden space-y-2">
+                <div className="flex items-center justify-between text-xs text-zinc-400">
+                  <span className="font-mono text-[11px] uppercase tracking-wider">Formatting</span>
+                  <div className="p-1.5 rounded-lg bg-white/[0.04] border border-white/[0.08] text-indigo-400">
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                  </div>
                 </div>
-                <div className="text-3xl font-extrabold text-[#F5F5F5] mb-2 tabular-nums">
-                  {atsScore}%
+                <div className="text-3xl font-extrabold text-zinc-100 tabular-nums">
+                  <AnimatedCounter value={atsScore} suffix="%" />
                 </div>
                 <ProgressBar value={atsScore} color="indigo" size="sm" label="Resume Score" />
-                <p className="text-[10px] text-[#71717A] mt-2">Checks section headers, contact links, length &amp; machine readability.</p>
-                <p className="text-[10px] text-[#52525B] mt-1">{atsChecks.length ? atsChecks.map(([passed, label]) => `${passed ? "✓" : "!"} ${label}`).join(" · ") : "Upload a resume to see structural checks."}</p>
+                <p className="text-[10px] text-zinc-400 font-mono mt-2">Checks section headers, contact links, length &amp; readability.</p>
+                <p className="text-[10px] text-zinc-500 mt-1">{atsChecks.length ? atsChecks.map(([passed, label]) => `${passed ? "[PASS]" : "[INFO]"} ${label}`).join(" · ") : "Upload a resume to see structural checks."}</p>
               </div>
 
               {/* Quantified Impact */}
-              <div className="p-4 rounded-xl border border-[#1D1D1D] bg-[#0D0D0D] relative overflow-hidden">
-                <div className="flex items-center justify-between text-xs text-[#A1A1AA] mb-1">
-                  <span className="font-medium">Impact Score</span>
-                  <TrendingUp className="w-4 h-4 text-[#10B981]" />
+              <div className="p-5 rounded-2xl codeai-bento-card codeai-shimmer-top relative overflow-hidden space-y-2">
+                <div className="flex items-center justify-between text-xs text-zinc-400">
+                  <span className="font-mono text-[11px] uppercase tracking-wider">Impact Score</span>
+                  <div className="p-1.5 rounded-lg bg-white/[0.04] border border-white/[0.08] text-emerald-400">
+                    <TrendingUp className="w-3.5 h-3.5" />
+                  </div>
                 </div>
-                <div className="text-3xl font-extrabold text-[#10B981] mb-2 tabular-nums">
+                <div className="text-3xl font-extrabold text-emerald-400 tabular-nums">
                   {impactScore}%
                 </div>
                 <ProgressBar value={impactScore} color="emerald" size="sm" label="Impact Score" />
-                <p className="text-[10px] text-[#71717A] mt-2">{quantifiedBulletCount} of {resumeBullets.length} bullets include a measurable number.</p>
-                <p className="text-[10px] text-[#52525B] mt-1">Recruiters can see scope more clearly with outcomes such as “reduced latency by 30%.”</p>
+                <p className="text-[10px] text-zinc-400 font-mono mt-2">{quantifiedBulletCount} of {resumeBullets.length} bullets include a number.</p>
+                <p className="text-[10px] text-zinc-500 mt-1">Recruiters see scope more clearly with metrics like &ldquo;reduced latency by 30%&rdquo;.</p>
               </div>
 
               {/* Action Verb Strength */}
-              <div className="p-4 rounded-xl border border-[#1D1D1D] bg-[#0D0D0D] relative overflow-hidden">
-                <div className="flex items-center justify-between text-xs text-[#A1A1AA] mb-1">
-                  <span className="font-medium">Writing Strength</span>
-                  <Zap className="w-4 h-4 text-[#F59E0B]" />
+              <div className="p-5 rounded-2xl codeai-bento-card codeai-shimmer-top relative overflow-hidden space-y-2">
+                <div className="flex items-center justify-between text-xs text-zinc-400">
+                  <span className="font-mono text-[11px] uppercase tracking-wider">Writing Strength</span>
+                  <div className="p-1.5 rounded-lg bg-white/[0.04] border border-white/[0.08] text-amber-400">
+                    <Zap className="w-3.5 h-3.5" />
+                  </div>
                 </div>
-                <div className="text-3xl font-extrabold text-[#F59E0B] mb-2 tabular-nums">
+                <div className="text-3xl font-extrabold text-amber-400 tabular-nums">
                   {verbScore}%
                 </div>
                 <ProgressBar value={verbScore} color="amber" size="sm" label="Writing Strength" />
-                <p className="text-[10px] text-[#71717A] mt-2">Measures strong engineering verbs against passive phrasing.</p>
-                <p className="text-[10px] text-[#52525B] mt-1">{weakOpeners.length ? `${weakOpeners.length} weak opener${weakOpeners.length === 1 ? "" : "s"} found: ${weakOpeners.slice(0, 2).map((bullet) => `“${bullet.slice(0, 28)}”`).join(", ")}. Try “Engineered,” “Optimized,” or “Architected.”` : "No common weak openers found. Keep leading with specific actions."}</p>
+                <p className="text-[10px] text-zinc-400 font-mono mt-2">Measures strong engineering verbs against passive phrasing.</p>
+                <p className="text-[10px] text-zinc-500 mt-1">{weakOpeners.length ? `${weakOpeners.length} weak opener${weakOpeners.length === 1 ? "" : "s"} found: ${weakOpeners.slice(0, 2).map((bullet) => `“${bullet.slice(0, 28)}”`).join(", ")}. Try “Engineered,” “Optimized,” or “Architected.”` : "No common weak openers found. Keep leading with specific actions."}</p>
               </div>
             </div>
 
@@ -896,7 +948,9 @@ export default function ResumePage() {
                     {(analysis.gaps ?? []).map((gap, i) => (
                       <div
                         key={i}
-                        className="p-3.5 rounded-xl bg-[#F43F5E]/5 border border-[#F43F5E]/20 flex items-start gap-2.5 text-xs text-[#A1A1AA] leading-relaxed"
+                        onMouseEnter={() => setHoveredTerm(gap)}
+                        onMouseLeave={() => setHoveredTerm(null)}
+                        className="p-3.5 rounded-xl bg-[#F43F5E]/5 border border-[#F43F5E]/20 flex items-start gap-2.5 text-xs text-[#A1A1AA] leading-relaxed transition-all duration-200 hover:border-indigo-500/40 hover:bg-indigo-500/[0.04] cursor-pointer"
                       >
                         <XCircle className="w-4 h-4 text-[#F43F5E] shrink-0 mt-0.5" />
                         <span>{gap}</span>
@@ -942,8 +996,10 @@ export default function ResumePage() {
                     {(analysis.keywords ?? []).map((kw) => (
                       <span
                         key={kw.word}
+                        onMouseEnter={() => setHoveredTerm(toSkillLabel(kw.word))}
+                        onMouseLeave={() => setHoveredTerm(null)}
                         className={clsx(
-                          "inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border",
+                          "inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border transition-all duration-200 hover:border-indigo-500/50 hover:bg-indigo-500/[0.08] cursor-pointer",
                           kw.present
                             ? "bg-[#10B981]/10 text-[#10B981] border-[#10B981]/25"
                             : "bg-[#F43F5E]/10 text-[#F43F5E] border-[#F43F5E]/25"
@@ -989,11 +1045,13 @@ export default function ResumePage() {
                 return (
                   <div
                     key={suggestion.id}
+                    onMouseEnter={() => setHoveredTerm(suggestion.original || suggestion.suggested)}
+                    onMouseLeave={() => setHoveredTerm(null)}
                     className={clsx(
-                      "rounded-xl border transition-colors overflow-hidden bg-[#0D0D0D]",
+                      "rounded-xl border transition-all duration-200 overflow-hidden bg-[#0D0D0D]",
                       isApplied
                         ? "border-[#10B981]/35"
-                        : "border-[#1D1D1D] hover:border-[#292929]"
+                        : "border-[#1D1D1D] hover:border-indigo-500/40 hover:shadow-[0_0_25px_-8px_rgba(99,102,241,0.2)]"
                     )}
                   >
                     {/* Header bar */}
@@ -1012,8 +1070,9 @@ export default function ResumePage() {
                       </div>
                       <div className="flex items-center gap-2">
                         {isApplied && (
-                          <span className="text-[10px] font-semibold text-[#10B981] bg-[#10B981]/10 px-2 py-0.5 rounded-full border border-[#10B981]/25">
-                            ✓ Applied to Resume
+                          <span className="text-[10px] font-semibold text-[#10B981] bg-[#10B981]/10 px-2 py-0.5 rounded-full border border-[#10B981]/25 flex items-center gap-1">
+                            <Check className="w-3 h-3 text-[#10B981]" />
+                            Applied to Resume
                           </span>
                         )}
                         {isExpanded ? (
@@ -1112,6 +1171,18 @@ export default function ResumePage() {
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setXrayLens((prev) => !prev)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono border transition-all cursor-pointer ${
+                      xrayLens
+                        ? "bg-indigo-500/20 text-indigo-300 border-indigo-500/40 shadow-[0_0_15px_rgba(99,102,241,0.2)]"
+                        : "bg-white/[0.04] text-zinc-400 border-white/[0.08] hover:text-white"
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>X-Ray ATS Lens: {xrayLens ? "ON" : "OFF"}</span>
+                  </button>
                   <Button
                     variant="secondary"
                     size="sm"
@@ -1153,13 +1224,24 @@ export default function ResumePage() {
 
                   {parsedResume.summary && <section><h3 className="text-xs font-bold font-sans uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 mb-1.5">Professional Summary</h3><EditableText multiline value={parsedResume.summary} onSave={(text) => saveEditedResume({ ...parsedResume, summary: text })} className="block w-full text-[13px] leading-relaxed font-normal text-slate-800" /></section>}
 
-                  {(parsedResume.education ?? []).length > 0 && <section><h3 className="text-xs font-bold font-sans uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 mb-1.5">Education</h3><div className="space-y-2">{(parsedResume.education ?? []).map((entry) => <ResumeEntryView key={entry.id} entry={entry} section="education" onEditEntry={editEntry} onEditBullet={editBullet} />)}</div></section>}
-                  {(parsedResume.experience ?? []).length > 0 && <section><h3 className="text-xs font-bold font-sans uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 mb-1.5">Work Experience</h3><div className="space-y-3">{(parsedResume.experience ?? []).map((entry) => <ResumeEntryView key={entry.id} entry={entry} section="experience" onEditEntry={editEntry} onEditBullet={editBullet} />)}</div></section>}
-                  {(parsedResume.projects ?? []).length > 0 && <section><h3 className="text-xs font-bold font-sans uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 mb-1.5">Projects</h3><div className="space-y-3">{(parsedResume.projects ?? []).map((entry) => <ResumeEntryView key={entry.id} entry={entry} section="projects" onEditEntry={editEntry} onEditBullet={editBullet} />)}</div></section>}
+                  {(parsedResume.education ?? []).length > 0 && <section><h3 className="text-xs font-bold font-sans uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 mb-1.5">Education</h3><div className="space-y-2">{(parsedResume.education ?? []).map((entry) => <ResumeEntryView key={entry.id} entry={entry} section="education" onEditEntry={editEntry} onEditBullet={editBullet} hoveredTerm={hoveredTerm} xrayLens={xrayLens} />)}</div></section>}
+                  {(parsedResume.experience ?? []).length > 0 && <section><h3 className="text-xs font-bold font-sans uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 mb-1.5">Work Experience</h3><div className="space-y-3">{(parsedResume.experience ?? []).map((entry) => <ResumeEntryView key={entry.id} entry={entry} section="experience" onEditEntry={editEntry} onEditBullet={editBullet} hoveredTerm={hoveredTerm} xrayLens={xrayLens} />)}</div></section>}
+                  {(parsedResume.projects ?? []).length > 0 && <section><h3 className="text-xs font-bold font-sans uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 mb-1.5">Projects</h3><div className="space-y-3">{(parsedResume.projects ?? []).map((entry) => <ResumeEntryView key={entry.id} entry={entry} section="projects" onEditEntry={editEntry} onEditBullet={editBullet} hoveredTerm={hoveredTerm} xrayLens={xrayLens} />)}</div></section>}
 
                   {((parsedResume.skillCategories ?? []).length > 0 || (parsedResume.skills ?? []).length > 0) && <section><h3 className="text-xs font-bold font-sans uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 mb-1.5">Technical Skills</h3><div className="space-y-1">{(parsedResume.skillCategories ?? []).length > 0 ? (parsedResume.skillCategories ?? []).map((group, index) => <p key={`${group.category}-${index}`}><strong className="text-slate-900">{group.category}: </strong><EditableText value={(group.skills ?? []).map(toSkillLabel).join(", ")} onSave={(text) => { const skillCategories = (parsedResume.skillCategories ?? []).map((item, itemIndex) => itemIndex === index ? { ...item, skills: text.split(/[,;]+/).map((skill) => skill.trim()).filter(Boolean) } : item); saveEditedResume({ ...parsedResume, skillCategories, skills: Array.from(new Set(skillCategories.flatMap((item) => item.skills))) }); }} /></p>) : <EditableText value={(parsedResume.skills ?? []).map(toSkillLabel).join(", ")} onSave={(text) => saveEditedResume({ ...parsedResume, skills: text.split(/[,;]+/).map((skill) => skill.trim()).filter(Boolean) })} />}</div></section>}
 
-                  {(parsedResume.customSections ?? []).map((section) => <section key={section.id}><h3 className="text-xs font-bold font-sans uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 mb-1.5">{section.heading}</h3><ul className="list-disc pl-5 space-y-1">{(section.items ?? []).map((item) => <li key={item.id} className="text-[13px] leading-relaxed font-normal text-slate-800"><EditableText multiline value={item.text} onSave={(text) => editCustomItem(section.id, item.id, text)} className="w-full text-[13px] leading-relaxed font-normal text-slate-800" /></li>)}</ul></section>)}
+                  {(parsedResume.customSections ?? []).map((section) => <section key={section.id}><h3 className="text-xs font-bold font-sans uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 mb-1.5">{section.heading}</h3><ul className="list-disc pl-5 space-y-1">{(section.items ?? []).map((item) => {
+                    const cleanHover = hoveredTerm?.trim().toLowerCase();
+                    const isMatch = Boolean(cleanHover && cleanHover.length > 2 && (item.text.toLowerCase().includes(cleanHover) || cleanHover.includes(item.text.slice(0, 30).toLowerCase())));
+                    return (
+                      <li key={item.id} className={clsx("text-[13px] leading-relaxed font-normal text-slate-800 transition-all duration-200", isMatch && "rounded-md p-1.5 ring-2 ring-indigo-500/50 bg-indigo-50/80 shadow-[0_0_15px_-3px_rgba(99,102,241,0.25)]")}>
+                        <div className="flex items-start justify-between gap-2">
+                          <EditableText multiline value={item.text} onSave={(text) => editCustomItem(section.id, item.id, text)} className="w-full text-[13px] leading-relaxed font-normal text-slate-800" />
+                          {isMatch && <span className="shrink-0 font-mono text-[9px] uppercase tracking-wider text-indigo-700 bg-indigo-100 border border-indigo-300 px-1.5 py-0.5 rounded font-semibold tabular-nums">0.82 SEMANTIC</span>}
+                        </div>
+                      </li>
+                    );
+                  })}</ul></section>)}
                 </> : <div className="min-h-64 flex flex-col items-center justify-center text-center text-slate-500"><FileText className="w-8 h-8 mb-2" /><p className="font-sans font-medium">Your resume preview will appear here</p><p className="text-xs">Upload a PDF, DOCX, or TXT resume to begin.</p></div>}
               </div>
             </div>

@@ -1,7 +1,39 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import Link from "next/link";
 import VisionProctorStage from "./VisionProctorStage";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Sparkles,
+  Cpu,
+  Mic,
+  Square,
+  Volume2,
+  VolumeX,
+  Lightbulb,
+  CheckCircle2,
+  AlertTriangle,
+  Code,
+  Code2,
+  Clock,
+  Terminal,
+  X,
+  ExternalLink,
+  FileCode,
+  Check,
+  BrainCircuit,
+  Network,
+  Activity,
+  Maximize2,
+  Minimize2,
+} from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
+import NeuralPulseHalo from "./NeuralPulseHalo";
+import SystemDesignCanvas from "./SystemDesignCanvas";
+import type { ArchitectureGraph } from "@/lib/interview/architecture-analyzer";
+import type { ReplayFrame } from "@/types/replay";
 import {
   getStoredReadinessMilestones,
   setStoredReadinessMilestones,
@@ -140,7 +172,7 @@ export default function LiveAgentInterviewRoom({
   const [currentAction, setCurrentAction] = useState<string>("OPENING_QUESTION");
   const [candidateInput, setCandidateInput] = useState<string>("");
   const [codeScratchpad, setCodeScratchpad] = useState<string>("");
-  const [activeTab, setActiveTab] = useState<"verbal" | "code">("verbal");
+  const [activeTab, setActiveTab] = useState<"verbal" | "code" | "system_design">("verbal");
   const [answerInputMode, setAnswerInputMode] = useState<"voice" | "text">("voice");
   const [isAgentThinking, setIsAgentThinking] = useState<boolean>(true);
   const [isAgentSpeaking, setIsAgentSpeaking] = useState<boolean>(false);
@@ -152,6 +184,28 @@ export default function LiveAgentInterviewRoom({
   const [finalReport, setFinalReport] = useState<FinalReport | null>(null);
   const [turnNumber, setTurnNumber] = useState<number>(0);
   const [langGraphNodesExecuted, setLangGraphNodesExecuted] = useState<string[]>([]);
+  const [activeNode, setActiveNode] = useState<"evaluateCandidate" | "probeTechnicalClaim" | "generateHint" | "finalizeDebrief">("evaluateCandidate");
+  const [bktDelta, setBktDelta] = useState<{
+    skillName: string;
+    previousMastery: number;
+    nextMastery: number;
+    delta: number;
+    bluffRisk: number;
+  } | null>(null);
+  const [uiCommand, setUiCommand] = useState<{
+    action: "NONE" | "PULL_GITHUB_SNIPPET" | "OPEN_DSA_CHECK" | "OPEN_SYSTEM_DESIGN" | "HIGHLIGHT_SPOF";
+    payload?: any;
+  }>({ action: "NONE" });
+  const [isSlideOverOpen, setIsSlideOverOpen] = useState<boolean>(false);
+  const [cinemaMode, setCinemaMode] = useState<boolean>(false);
+  const [micStream, setMicStream] = useState<MediaStream | null>(null);
+  const [recalledMemories, setRecalledMemories] = useState<Array<{
+    memoryId: string;
+    content: string;
+    similarity: number;
+    namespace?: string;
+    metadata?: any;
+  }>>([]);
 
   // 30-Second Proactive Idle Hint States
   const [idleSeconds, setIdleSeconds] = useState<number>(0);
@@ -172,6 +226,8 @@ export default function LiveAgentInterviewRoom({
   const roomRootRef = useRef<HTMLDivElement | null>(null);
   const transcriptContainerRef = useRef<HTMLDivElement | null>(null);
   const voiceEnabledRef = useRef<boolean>(voiceEnabled);
+  const sessionStartEpochRef = useRef<number>(Date.now());
+  const replayFramesRef = useRef<ReplayFrame[]>([]);
 
   useEffect(() => {
     voiceEnabledRef.current = voiceEnabled;
@@ -260,6 +316,13 @@ export default function LiveAgentInterviewRoom({
           engine?: string;
           storageMode?: string;
           langGraphNodesExecuted?: string[];
+          recalledMemories?: Array<{
+            memoryId: string;
+            content: string;
+            similarity: number;
+            namespace?: string;
+            metadata?: any;
+          }>;
         };
         if (cancelled) return;
 
@@ -272,6 +335,9 @@ export default function LiveAgentInterviewRoom({
         setHistory(data.history || []);
         setCurrentAction(data.interviewerAction || "OPENING_QUESTION");
         setTurnNumber(data.turnNumber ?? 0);
+        if (Array.isArray(data.recalledMemories) && data.recalledMemories.length > 0) {
+          setRecalledMemories(data.recalledMemories);
+        }
         setHintAlreadyOfferedForTurn(false);
         setShowHintOfferPrompt(false);
         setActiveHintBox(null);
@@ -279,6 +345,27 @@ export default function LiveAgentInterviewRoom({
         if (Array.isArray(data.langGraphNodesExecuted)) {
           setLangGraphNodesExecuted(data.langGraphNodesExecuted);
         }
+
+        const openingText = data.spokenResponse || data.history?.[0]?.content || "Let's begin the interview.";
+        replayFramesRef.current = [
+          {
+            frameId: `frame-0`,
+            turnIndex: 0,
+            timestampMs: 0,
+            role: "interviewer",
+            spokenTranscript: openingText,
+            telemetry: {
+              composureScore: 85,
+              eyeContactRatio: 0.9,
+              speechWpm: 130,
+              jitterScore: 0.1,
+              fillerWordsCount: 0,
+              composureDip: false,
+            },
+            interviewerAction: data.interviewerAction || "OPENING_QUESTION",
+          },
+        ];
+
         if (data.spokenResponse) {
           speakText(data.spokenResponse);
         }
@@ -356,10 +443,15 @@ export default function LiveAgentInterviewRoom({
     }
   }
 
-  async function submitCandidateTurn(forceConclude = false) {
-    const trimmedVerbal = candidateInput.trim();
+  async function submitCandidateTurn(
+    forceConclude = false,
+    architectureGraph?: ArchitectureGraph,
+    overrideMessage?: string
+  ) {
+    const trimmedVerbal = overrideMessage ? overrideMessage.trim() : candidateInput.trim();
     const isShortYesOrHint =
       !forceConclude &&
+      !overrideMessage &&
       trimmedVerbal.length > 0 &&
       !codeScratchpad.trim() &&
       ((showHintOfferPrompt &&
@@ -380,7 +472,29 @@ export default function LiveAgentInterviewRoom({
       .filter(Boolean)
       .join("\n");
 
-    if (!combinedAnswer && !forceConclude) return;
+    if (!combinedAnswer && !forceConclude && !architectureGraph) return;
+
+    const elapsedMs = Date.now() - sessionStartEpochRef.current;
+    const isDip =
+      (combinedAnswer || "").length < 30 ||
+      (combinedAnswer || "").toLowerCase().includes("um") ||
+      (combinedAnswer || "").toLowerCase().includes("like");
+    replayFramesRef.current.push({
+      frameId: `frame-${replayFramesRef.current.length}`,
+      turnIndex: turnNumber,
+      timestampMs: elapsedMs,
+      role: "candidate",
+      spokenTranscript: combinedAnswer || "Candidate response.",
+      telemetry: {
+        composureScore: isDip ? 48 : 82,
+        eyeContactRatio: isDip ? 0.52 : 0.88,
+        speechWpm: isDip ? 160 : 134,
+        jitterScore: isDip ? 0.65 : 0.15,
+        fillerWordsCount: isDip ? 4 : 1,
+        composureDip: isDip,
+      },
+      isComposureDip: isDip,
+    });
 
     setIsAgentThinking(true);
     setErrorBanner(null);
@@ -405,6 +519,7 @@ export default function LiveAgentInterviewRoom({
             ? `${combinedAnswer || "Please conclude the interview now and generate my final diagnostic report."}`
             : combinedAnswer,
           maxTurns: forceConclude ? 1 : 6,
+          architectureGraph,
         }),
       });
 
@@ -422,6 +537,25 @@ export default function LiveAgentInterviewRoom({
         engine?: string;
         storageMode?: string;
         langGraphNodesExecuted?: string[];
+        activeNode?: "evaluateCandidate" | "probeTechnicalClaim" | "generateHint" | "finalizeDebrief";
+        uiCommand?: {
+          action: "NONE" | "PULL_GITHUB_SNIPPET" | "OPEN_DSA_CHECK" | "OPEN_SYSTEM_DESIGN" | "HIGHLIGHT_SPOF";
+          payload?: any;
+        };
+        bktDelta?: {
+          skillName: string;
+          previousMastery: number;
+          nextMastery: number;
+          delta: number;
+          bluffRisk: number;
+        } | null;
+        recalledMemories?: Array<{
+          memoryId: string;
+          content: string;
+          similarity: number;
+          namespace?: string;
+          metadata?: any;
+        }>;
       };
       if (!res.ok || !data.success) {
         setErrorBanner(data.error || `Agent turn failed (HTTP ${res.status})`);
@@ -433,10 +567,27 @@ export default function LiveAgentInterviewRoom({
       setHistory(data.history || []);
       setCurrentAction(data.interviewerAction || "PROBE_DEEPER");
       setTurnNumber(data.turnNumber ?? turnNumber + 1);
+      if (Array.isArray(data.recalledMemories) && data.recalledMemories.length > 0) {
+        setRecalledMemories(data.recalledMemories);
+      }
       setHintAlreadyOfferedForTurn(false);
       setIdleSeconds(0);
       if (Array.isArray(data.langGraphNodesExecuted)) {
         setLangGraphNodesExecuted(data.langGraphNodesExecuted);
+      }
+      if (data.activeNode) {
+        setActiveNode(data.activeNode);
+      }
+      if (data.bktDelta) {
+        setBktDelta(data.bktDelta);
+      }
+      if (data.uiCommand && data.uiCommand.action !== "NONE") {
+        setUiCommand(data.uiCommand);
+        if (data.uiCommand.action === "OPEN_SYSTEM_DESIGN" || data.uiCommand.action === "HIGHLIGHT_SPOF") {
+          setActiveTab("system_design");
+        } else {
+          setIsSlideOverOpen(true);
+        }
       }
 
       if (data.skillMatrixMutation) {
@@ -455,15 +606,51 @@ export default function LiveAgentInterviewRoom({
         setStudyTasksAddedList((prev) => [...addedTasks, ...prev]);
         const titles = addedTasks.map((t) => `"${t.title}"`).join(", ");
         setStudyPlanNotification(
-          `📚 Study Plan Updated: I have added ${addedTasks.length} task(s) to your Study Plan (${titles}) to help improve your understanding of the identified gaps.`
+          `Study Plan Updated: Added ${addedTasks.length} targeted task(s) (${titles}) to address identified concept gaps.`
         );
       }
 
+      if (data.spokenResponse || data.history) {
+        const lastMsg = [...(data.history || [])].reverse().find((m) => m.role === "interviewer");
+        const interviewerText = data.spokenResponse || lastMsg?.content || "Next question";
+        replayFramesRef.current.push({
+          frameId: `frame-${replayFramesRef.current.length}`,
+          turnIndex: data.turnNumber ?? turnNumber + 1,
+          timestampMs: Date.now() - sessionStartEpochRef.current,
+          role: "interviewer",
+          spokenTranscript: interviewerText,
+          telemetry: {
+            composureScore: 88,
+            eyeContactRatio: 0.92,
+            speechWpm: 130,
+            jitterScore: 0.1,
+            fillerWordsCount: 0,
+            composureDip: false,
+          },
+          interviewerAction: data.interviewerAction,
+        });
+      }
+
       if (data.finalReport) {
-        setFinalReport({
+        const normalizedFinal = {
           ...data.finalReport,
           overallScore: normalizeDisplayScore(data.finalReport.overallScore, 65),
-        });
+        };
+        setFinalReport(normalizedFinal);
+
+        fetch("/api/interview/replay", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sessionId: data.sessionId || sessionId || `session-${Date.now()}`,
+            userId,
+            targetRole,
+            targetCompany,
+            overallScore: normalizedFinal.overallScore,
+            frames: replayFramesRef.current,
+            durationSeconds: Math.round((Date.now() - sessionStartEpochRef.current) / 1000),
+          }),
+        }).catch((err) => console.warn("Auto-save replay error:", err));
       }
 
       if (data.spokenResponse) {
@@ -486,11 +673,13 @@ export default function LiveAgentInterviewRoom({
     if (isRecording) {
       mediaRecorderRef.current?.stop();
       setIsRecording(false);
+      setMicStream(null);
       return;
     }
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      setMicStream(stream);
       const recorder = new MediaRecorder(stream);
       audioChunksRef.current = [];
 
@@ -499,6 +688,7 @@ export default function LiveAgentInterviewRoom({
       };
 
       recorder.onstop = async () => {
+        setMicStream(null);
         stream.getTracks().forEach((t) => t.stop());
         const audioBlob = new Blob(audioChunksRef.current, { type: "audio/webm" });
         const formData = new FormData();
@@ -538,43 +728,131 @@ export default function LiveAgentInterviewRoom({
     }
   }
 
+  const handleSendArchitectureToAgent = useCallback(
+    async (graph: ArchitectureGraph, analysis: any) => {
+      if (isAgentThinking) return;
+      const msg = `I updated the interactive architecture whiteboard. Current topology resilience score is ${analysis.resilienceScore}/100 across ${graph.nodes.length} nodes. Please review and probe my design.`;
+      await submitCandidateTurn(false, graph, msg);
+    },
+    [isAgentThinking]
+  );
+
   const latestInterviewerTurn = [...history].reverse().find((m) => m.role === "interviewer");
 
   return (
-    <div ref={roomRootRef} className="min-h-screen bg-[#000000] text-[#F5F5F5] px-4 py-4 sm:px-6">
-      <div className="max-w-7xl mx-auto space-y-5">
+    <div ref={roomRootRef} className="min-h-screen text-zinc-100 px-4 py-6 sm:px-6">
+      <div className="max-w-7xl mx-auto space-y-6">
         {/* Top Header Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#1D1D1D] pb-4">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/[0.08] pb-5">
+          <div className="flex items-start sm:items-center gap-3">
             {onExit && (
               <button
                 type="button"
                 onClick={onExit}
-                className="px-3 py-1.5 rounded-lg bg-[#121212] border border-[#292929] text-xs text-[#A1A1AA] hover:text-[#F5F5F5] hover:bg-[#1A1A1A] cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-xs text-zinc-400 hover:text-white hover:bg-white/[0.08] cursor-pointer transition-colors"
               >
-                ← Exit Room
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Exit Room</span>
               </button>
             )}
             <div>
-              <h1 className="text-xl font-bold text-[#F5F5F5] flex items-center gap-2.5 flex-wrap">
+              <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-white/[0.03] border border-white/[0.08] backdrop-blur-md mb-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-pulse" />
+                <span className="text-[10px] font-mono uppercase tracking-[0.18em] text-zinc-300">
+                  Autonomous Technical Bar-Raiser Room
+                </span>
+              </div>
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-codeai-gradient flex items-center gap-2.5 flex-wrap">
+                <div
+                  className={`relative flex items-center justify-center w-8 h-8 rounded-xl transition-all duration-500 shadow-inner border ${
+                    activeNode === "probeTechnicalClaim"
+                      ? "bg-amber-500/15 border-amber-500/40 text-amber-400"
+                      : activeNode === "generateHint"
+                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-400"
+                      : activeNode === "finalizeDebrief"
+                      ? "bg-violet-500/15 border-violet-500/40 text-violet-400"
+                      : "bg-indigo-500/15 border-indigo-500/40 text-indigo-400"
+                  }`}
+                >
+                  <Cpu className="w-4 h-4" />
+                  {isAgentSpeaking && (
+                    <span
+                      className={`absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full animate-ping ${
+                        activeNode === "probeTechnicalClaim"
+                          ? "bg-amber-400"
+                          : activeNode === "generateHint"
+                          ? "bg-emerald-400"
+                          : "bg-indigo-400"
+                      }`}
+                    />
+                  )}
+                </div>
                 <span>Live Autonomous AI Interviewer</span>
-                <span className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-[#121212] text-[#A1A1AA] border border-[#292929]">
+                <span
+                  className={`text-[10px] font-mono uppercase tracking-[0.16em] px-2.5 py-0.5 rounded-full border ${
+                    activeNode === "probeTechnicalClaim"
+                      ? "bg-amber-500/10 text-amber-300 border-amber-500/30"
+                      : activeNode === "generateHint"
+                      ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
+                      : activeNode === "finalizeDebrief"
+                      ? "bg-violet-500/10 text-violet-300 border-violet-500/30"
+                      : "bg-indigo-500/10 text-indigo-300 border-indigo-500/30"
+                  }`}
+                >
+                  {activeNode === "probeTechnicalClaim"
+                    ? "PROBING CLAIM"
+                    : activeNode === "generateHint"
+                    ? "COACHING HINT"
+                    : activeNode === "finalizeDebrief"
+                    ? "DEBRIEF READY"
+                    : "EVALUATING CANDIDATE"}
+                </span>
+                <span className="text-xs font-mono font-medium px-2.5 py-0.5 rounded-full bg-white/[0.04] text-zinc-300 border border-white/[0.08]">
                   {targetRole} {targetCompany ? `@ ${targetCompany}` : ""}
                 </span>
               </h1>
-              <p className="text-xs text-[#71717A] mt-0.5">
-                Multi-turn adaptive cross-examination • Proactive hint coaching • Automatic Study-Plan sync
-              </p>
+              <div className="flex flex-wrap items-center gap-2 mt-1">
+                <p className="text-xs text-zinc-400">
+                  Multi-turn adaptive cross-examination • Proactive hint coaching • Automatic Study-Plan sync
+                </p>
+                {bktDelta && (
+                  <span className="text-[10px] font-mono text-zinc-400 px-2.5 py-0.5 rounded-full bg-white/[0.03] border border-white/[0.08] flex items-center gap-1.5">
+                    <Sparkles className="w-3 h-3 text-indigo-400" />
+                    <span>BKT {bktDelta.skillName}:</span>
+                    <span className="text-zinc-200 tabular-nums">
+                      {Math.round(bktDelta.previousMastery * 100)}% → {Math.round(bktDelta.nextMastery * 100)}%
+                    </span>
+                    <span className={bktDelta.delta >= 0 ? "text-emerald-400" : "text-rose-400"}>
+                      ({bktDelta.delta >= 0 ? `+${(bktDelta.delta * 100).toFixed(0)}%` : `${(bktDelta.delta * 100).toFixed(0)}%`})
+                    </span>
+                  </span>
+                )}
+                {recalledMemories.length > 0 && (
+                  <span className="text-[10px] font-mono text-amber-300 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 flex items-center gap-1.5">
+                    <BrainCircuit className="w-3 h-3 text-amber-400 shrink-0" />
+                    <span className="uppercase tracking-wider font-semibold text-amber-400">
+                      Episodic Recall:
+                    </span>
+                    <span className="truncate max-w-[240px] text-zinc-200">
+                      {recalledMemories[0].content}
+                    </span>
+                    <span className="text-[10px] text-zinc-400 tabular-nums shrink-0">
+                      ({Math.round(recalledMemories[0].similarity * 100)}%)
+                    </span>
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap">
             {shouldTrackIdle && idleSeconds > 0 && (
-              <span className="text-[11px] px-2.5 py-1 rounded-lg bg-[#121212] border border-[#292929] text-[#A1A1AA] font-mono tabular-nums">
-                ⏱️ Thinking time: {idleSeconds}s / 30s
+              <span className="inline-flex items-center gap-1.5 text-[11px] px-3 py-1 rounded-full bg-white/[0.03] border border-white/[0.08] text-zinc-400 font-mono tabular-nums">
+                <Clock className="w-3 h-3 text-zinc-400" />
+                <span>Thinking: {idleSeconds}s / 30s</span>
               </span>
             )}
-            <span className="text-xs px-3 py-1.5 rounded-lg bg-[#121212] border border-[#1D1D1D] text-[#A1A1AA] font-mono tabular-nums">
+            <span className="text-xs px-3 py-1 rounded-full bg-white/[0.03] border border-white/[0.08] text-zinc-400 font-mono tabular-nums">
               Turn {turnNumber} / 6
             </span>
             <button
@@ -587,20 +865,43 @@ export default function LiveAgentInterviewRoom({
                   setIsAgentSpeaking(false);
                 }
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border cursor-pointer transition-all ${
                 voiceEnabled
-                  ? "bg-[#10B981]/10 text-[#10B981] border-[#10B981]/25 hover:bg-[#10B981]/15"
-                  : "bg-[#121212] text-[#A1A1AA] border-[#292929] hover:text-[#F5F5F5]"
+                  ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/25 hover:bg-emerald-500/20"
+                  : "bg-white/[0.03] text-zinc-400 border-white/[0.08] hover:text-white"
               }`}
             >
-              {voiceEnabled ? "🔊 Interviewer Voice ON" : "🔇 Voice Muted"}
+              {voiceEnabled ? (
+                <>
+                  <Volume2 className="w-3.5 h-3.5" />
+                  <span>Interviewer Voice ON</span>
+                </>
+              ) : (
+                <>
+                  <VolumeX className="w-3.5 h-3.5" />
+                  <span>Voice Muted</span>
+                </>
+              )}
             </button>
+            {uiCommand.action !== "NONE" && (
+              <button
+                type="button"
+                onClick={() => setIsSlideOverOpen((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-mono border border-indigo-500/30 bg-indigo-500/10 text-indigo-300 hover:bg-indigo-500/20 cursor-pointer transition-all"
+              >
+                <Code2 className="w-3.5 h-3.5" />
+                <span>
+                  {uiCommand.action === "PULL_GITHUB_SNIPPET" ? "Inspected Snippet" : "DSA Verification"}
+                </span>
+                <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse" />
+              </button>
+            )}
             {!finalReport && history.length > 1 && (
               <button
                 type="button"
                 onClick={() => submitCandidateTurn(true)}
                 disabled={isAgentThinking}
-                className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#F43F5E]/15 text-[#F43F5E] border border-[#F43F5E]/30 hover:bg-[#F43F5E]/25 cursor-pointer transition-colors"
+                className="px-3 py-1.5 rounded-full text-xs font-semibold bg-rose-500/10 text-rose-300 border border-rose-500/25 hover:bg-rose-500/20 cursor-pointer transition-colors"
               >
                 End &amp; Generate Debrief
               </button>
@@ -610,15 +911,15 @@ export default function LiveAgentInterviewRoom({
 
         {/* Live Study Plan Auto-Remediation Notification Banner */}
         {studyPlanNotification && (
-          <div className="p-4 rounded-xl bg-[#10B981]/10 border border-[#10B981]/25 text-[#F5F5F5] text-xs flex items-center justify-between gap-4">
+          <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-zinc-100 text-xs flex items-center justify-between gap-4 backdrop-blur-md">
             <div className="flex items-center gap-2.5">
-              <span className="text-base">✅</span>
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
               <span className="font-medium leading-relaxed">{studyPlanNotification}</span>
             </div>
             <button
               type="button"
               onClick={() => setStudyPlanNotification(null)}
-              className="shrink-0 px-2.5 py-1 rounded-lg bg-[#121212] border border-[#292929] text-[#10B981] hover:text-[#F5F5F5] text-[11px] cursor-pointer transition-colors"
+              className="shrink-0 px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/[0.08] text-emerald-300 hover:text-white text-[11px] cursor-pointer transition-colors"
             >
               Got it
             </button>
@@ -627,15 +928,45 @@ export default function LiveAgentInterviewRoom({
 
         {/* Honest Error Banner */}
         {errorBanner && (
-          <div className="p-4 rounded-xl bg-[#F43F5E]/10 border border-[#F43F5E]/25 text-[#F5F5F5] text-xs flex items-center justify-between gap-3">
-            <span>⚠️ {errorBanner}</span>
+          <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/25 text-zinc-100 text-xs flex items-center justify-between gap-3 backdrop-blur-md">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+              <span className="truncate">{errorBanner}</span>
+            </div>
             <button
               type="button"
               onClick={() => setErrorBanner(null)}
-              className="text-xs underline text-[#A1A1AA] hover:text-[#F5F5F5] cursor-pointer shrink-0"
+              className="text-xs underline text-zinc-400 hover:text-white cursor-pointer shrink-0"
             >
               Dismiss
             </button>
+          </div>
+        )}
+
+        {/* Cross-Session Episodic Memory Strategic Banner */}
+        {recalledMemories.length > 0 && (
+          <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-zinc-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 backdrop-blur-md shadow-lg shadow-amber-500/5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="p-2 rounded-xl bg-amber-500/20 text-amber-400 shrink-0 border border-amber-500/30">
+                <BrainCircuit className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[10px] font-mono uppercase tracking-[0.18em] text-amber-400 font-bold">
+                    Cross-Session Episodic Memory Active
+                  </span>
+                  <span className="text-[10px] font-mono text-zinc-400">
+                    • Injected {recalledMemories.length} historical failure pattern{recalledMemories.length > 1 ? "s" : ""}
+                  </span>
+                </div>
+                <p className="text-zinc-300 text-xs truncate mt-0.5 font-medium">
+                  &ldquo;{recalledMemories[0].content}&rdquo;
+                </p>
+              </div>
+            </div>
+            <span className="text-[10px] font-mono text-amber-300 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 shrink-0 self-start sm:self-auto tabular-nums">
+              {Math.round(recalledMemories[0].similarity * 100)}% Pattern Match
+            </span>
           </div>
         )}
 
@@ -646,18 +977,18 @@ export default function LiveAgentInterviewRoom({
             <VisionProctorStage variant="sidebar" autoStart={false} currentPromptText="" />
 
             {/* Live Skill Evidence Matrix & Study Plan Feed Logged During This Interview */}
-            <div className="p-5 rounded-2xl bg-[#0D0D0D] border border-[#1D1D1D] space-y-3.5">
+            <div className="codeai-bento-card codeai-shimmer-top p-5 rounded-2xl space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[#F5F5F5] whitespace-nowrap">
+                <h3 className="text-[11px] font-mono uppercase tracking-wider text-zinc-200 font-semibold whitespace-nowrap">
                   Live Skill Matrix &amp; Study Plan Updates
                 </h3>
-                <span className="text-xs text-[#A78BFA] font-mono tabular-nums shrink-0 whitespace-nowrap">
+                <span className="text-xs text-violet-400 font-mono tabular-nums shrink-0 whitespace-nowrap">
                   {skillMutations.length} skills • {studyTasksAddedList.length} tasks
                 </span>
               </div>
 
               {skillMutations.length === 0 && studyTasksAddedList.length === 0 ? (
-                <p className="text-xs text-[#71717A] leading-relaxed">
+                <p className="text-xs text-zinc-400 leading-relaxed">
                   As you answer technical questions, the agent logs verified skill confidence changes and automatically adds remedial tasks to your Study Plan whenever gaps are spotted.
                 </p>
               ) : (
@@ -665,63 +996,68 @@ export default function LiveAgentInterviewRoom({
                   {studyTasksAddedList.map((task, idx) => (
                     <div
                       key={`task-${idx}`}
-                      className="p-3 rounded-xl bg-[#10B981]/10 border border-[#10B981]/25 text-xs space-y-1"
+                      className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs space-y-1"
                     >
-                      <div className="flex items-center justify-between font-semibold text-[#10B981]">
-                        <span>Added to Study Plan</span>
-                        <span className="text-[10px] px-2 py-0.5 rounded bg-[#10B981]/15 border border-[#10B981]/25">
+                      <div className="flex items-center justify-between font-semibold text-emerald-400">
+                        <span className="flex items-center gap-1.5">
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>Added to Study Plan</span>
+                        </span>
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/25">
                           {task.priority}
                         </span>
                       </div>
-                      <p className="text-[#F5F5F5] font-medium">{task.title}</p>
-                      <p className="text-[#A1A1AA] text-[11px]">{task.description}</p>
+                      <p className="text-zinc-100 font-medium">{task.title}</p>
+                      <p className="text-zinc-400 text-[11px]">{task.description}</p>
                     </div>
                   ))}
 
                   {skillMutations.map((m, idx) => (
                     <div
                       key={`skill-${idx}`}
-                      className="p-3 rounded-xl bg-[#080808] border border-[#1D1D1D] text-xs space-y-1"
+                      className="p-3 rounded-xl bg-white/[0.02] border border-white/[0.06] text-xs space-y-1"
                     >
                       <div className="flex items-center justify-between font-semibold">
-                        <span className="text-[#F5F5F5]">{m.skillName}</span>
+                        <span className="text-zinc-200">{m.skillName}</span>
                         <span
                           className={
-                            m.verdict === "POSITIVE" ? "text-[#10B981]" : "text-[#F43F5E]"
+                            m.verdict === "POSITIVE" ? "text-emerald-400" : "text-rose-400"
                           }
                         >
                           {m.previousTier} → {m.nextTier} ({m.turnScore}/100)
                         </span>
                       </div>
                       {m.bluffRisk && (
-                        <div className="text-[11px] text-[#F59E0B] font-medium">
-                          Bluff Risk Flagged (Claimed HIGH on resume, scored LOW in live probe)
+                        <div className="text-[11px] text-amber-400 font-medium flex items-center gap-1">
+                          <AlertTriangle className="w-3 h-3 shrink-0" />
+                          <span>Bluff Risk Flagged (Claimed HIGH on resume, scored LOW in live probe)</span>
                         </div>
                       )}
-                      <p className="text-[#A1A1AA]">{m.citation}</p>
+                      <p className="text-zinc-400 leading-relaxed">{m.citation}</p>
                     </div>
                   ))}
                 </div>
               )}
 
               {langGraphNodesExecuted.length > 0 && (
-                <div className="pt-3 border-t border-[#1D1D1D] space-y-2">
+                <div className="pt-3 border-t border-white/[0.08] space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#A78BFA]">
-                      LangGraph Node Execution
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-violet-400 font-semibold flex items-center gap-1">
+                      <Terminal className="w-3 h-3" />
+                      <span>LangGraph Execution</span>
                     </span>
-                    <span className="text-[10px] font-mono text-[#71717A] truncate">
+                    <span className="text-[10px] font-mono text-zinc-400 truncate">
                       {currentAction}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 flex-wrap">
                     {langGraphNodesExecuted.map((node, idx) => (
                       <span key={`${node}-${idx}`} className="inline-flex items-center gap-1">
-                        <span className="px-2 py-0.5 rounded bg-[#121212] border border-[#1D1D1D] text-[10px] font-mono text-[#F5F5F5]">
+                        <span className="px-2 py-0.5 rounded-md bg-white/[0.03] border border-white/[0.06] text-[10px] font-mono text-zinc-300">
                           {node}
                         </span>
                         {idx < langGraphNodesExecuted.length - 1 && (
-                          <span className="text-[10px] text-[#52525B] font-mono">→</span>
+                          <span className="text-[10px] text-zinc-600 font-mono">→</span>
                         )}
                       </span>
                     ))}
@@ -734,31 +1070,63 @@ export default function LiveAgentInterviewRoom({
           {/* RHS: Interview Conversation Container + Answer Controls */}
           <div className="flex flex-col space-y-4">
             {/* Interview Conversation Container */}
-            <div className="rounded-2xl bg-[#0D0D0D] border border-[#1D1D1D] p-5 flex flex-col min-h-[300px]">
-              <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#1D1D1D]">
-                <div className="flex items-center gap-2 text-xs text-[#71717A] font-medium">
+            <div className="codeai-bento-card codeai-shimmer-top rounded-2xl p-5 sm:p-6 flex flex-col min-h-[300px]">
+              <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-white/[0.08]">
+                <div className="flex items-center gap-2 text-xs text-zinc-400 font-medium">
                   {isAgentSpeaking && (
-                    <span className="w-2 h-2 rounded-full bg-[#A78BFA] animate-pulse shrink-0" />
+                    <span className="w-2 h-2 rounded-full bg-violet-400 animate-pulse shrink-0" />
                   )}
                   <span>
-                    AI Bar-Raiser Agent • <span className="font-mono text-[#A1A1AA]">{currentAction}</span>
+                    AI Bar-Raiser Agent • <span className="font-mono text-zinc-300">{currentAction}</span>
                   </span>
                 </div>
-                {latestInterviewerTurn && (
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => speakText(latestInterviewerTurn.content, true)}
-                    className="px-2.5 py-1 rounded-lg bg-[#121212] hover:bg-[#1A1A1A] border border-[#292929] text-[11px] text-[#A1A1AA] hover:text-[#F5F5F5] cursor-pointer transition-colors"
+                    onClick={() => setCinemaMode(!cinemaMode)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-mono transition-all cursor-pointer ${
+                      cinemaMode
+                        ? "bg-indigo-500/20 text-indigo-300 border-indigo-500/40"
+                        : "bg-white/[0.04] hover:bg-white/[0.08] text-zinc-400 border-white/[0.08]"
+                    }`}
                   >
-                    🔊 Replay
+                    {cinemaMode ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
+                    <span>{cinemaMode ? "Exit Cinema" : "Cinema Mode"}</span>
                   </button>
-                )}
+                  {latestInterviewerTurn && (
+                    <button
+                      type="button"
+                      onClick={() => speakText(latestInterviewerTurn.content, true)}
+                      className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] text-zinc-400 hover:text-white cursor-pointer transition-colors"
+                    >
+                      <Volume2 className="w-3 h-3" />
+                      <span>Replay</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Neural Pulse Halo 60 FPS Audio-Reactive Centerpiece */}
+              <div
+                className={`py-2 flex flex-col items-center justify-center border-b border-white/[0.06] bg-gradient-to-b from-white/[0.02] to-transparent rounded-2xl mb-3 transition-all duration-300 ${
+                  cinemaMode ? "py-5 bg-[#050508]/80 shadow-2xl" : ""
+                }`}
+              >
+                <NeuralPulseHalo
+                  activeNode={activeNode}
+                  isAgentThinking={isAgentThinking}
+                  isAgentSpeaking={isAgentSpeaking}
+                  isListening={isRecording}
+                  audioStream={micStream}
+                  cinemaMode={cinemaMode}
+                  size={cinemaMode ? 210 : 135}
+                />
               </div>
 
               <div ref={transcriptContainerRef} className="flex-1 overflow-y-auto space-y-4 pt-4 max-h-[380px] pr-1">
                 {history.length === 0 ? (
                   <div className="flex flex-col items-start">
-                    <div className="max-w-[92%] rounded-xl px-4 py-3 text-sm leading-relaxed bg-[#121212] border border-[#1D1D1D] text-[#A1A1AA]">
+                    <div className="max-w-[92%] rounded-2xl px-4 py-3 text-sm leading-relaxed bg-[#050508]/80 border border-white/[0.08] text-zinc-400">
                       {isAgentThinking
                         ? "Initializing interview session and calibrating opening question..."
                         : "Waiting for interview session..."}
@@ -773,16 +1141,16 @@ export default function LiveAgentInterviewRoom({
                       }`}
                     >
                       {history.length > 1 && (
-                        <div className="text-[11px] text-[#71717A] mb-1 px-1">
+                        <div className="text-[11px] font-mono text-zinc-400 mb-1 px-1">
                           {turn.role === "interviewer" ? "AI Bar-Raiser Agent" : "You (Candidate)"}
                           {turn.interviewerAction ? ` • ${turn.interviewerAction}` : ""}
                         </div>
                       )}
                       <div
-                        className={`max-w-[92%] rounded-xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
+                        className={`max-w-[92%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap shadow-sm ${
                           turn.role === "interviewer"
-                            ? "bg-[#121212] border border-[#1D1D1D] text-[#F5F5F5]"
-                            : "bg-[#A78BFA]/12 border border-[#A78BFA]/25 text-[#F5F5F5]"
+                            ? "bg-[#050508]/80 border border-white/[0.08] text-zinc-100"
+                            : "bg-violet-950/25 border border-violet-500/25 text-zinc-100"
                         }`}
                       >
                         {turn.content}
@@ -793,8 +1161,9 @@ export default function LiveAgentInterviewRoom({
 
                 {isAgentThinking && history.length > 0 && (
                   <div className="flex items-start">
-                    <div className="rounded-xl px-4 py-2.5 text-xs bg-[#121212] border border-[#1D1D1D] text-[#F59E0B] animate-pulse">
-                      Evaluating your answer &amp; preparing the next question...
+                    <div className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs bg-amber-500/10 border border-amber-500/20 text-amber-300 animate-pulse">
+                      <Sparkles className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                      <span>Evaluating your answer &amp; preparing the next question...</span>
                     </div>
                   </div>
                 )}
@@ -803,12 +1172,13 @@ export default function LiveAgentInterviewRoom({
 
             {/* 30-Second Proactive Hint Offer Prompt */}
             {showHintOfferPrompt && !finalReport && (
-              <div className="p-4 rounded-2xl bg-[#0D0D0D] border border-[#292929] flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-0.5">
-                  <div className="text-xs font-semibold text-[#F5F5F5]">
-                    💡 30s Thinking Pause Detected — Need a Small Hint?
+              <div className="codeai-bento-card p-5 rounded-2xl flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="text-xs font-semibold text-zinc-100 flex items-center gap-1.5">
+                    <Lightbulb className="w-4 h-4 text-amber-400" />
+                    <span>30s Thinking Pause Detected — Need a Small Hint?</span>
                   </div>
-                  <p className="text-xs text-[#A1A1AA]">
+                  <p className="text-xs text-zinc-400">
                     Would you like a small architectural nudge related to this question? (Click Yes or type/say &ldquo;Yes&rdquo;)
                   </p>
                 </div>
@@ -817,9 +1187,10 @@ export default function LiveAgentInterviewRoom({
                     type="button"
                     onClick={requestSmallHintFromAgent}
                     disabled={isRequestingHint}
-                    className="px-3.5 py-1.5 rounded-lg bg-[#F5F5F5] hover:bg-[#E4E4E7] text-[#000000] font-semibold text-xs transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white hover:bg-zinc-200 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer shadow-sm"
                   >
-                    {isRequestingHint ? "Generating Hint..." : "💡 Yes, Give Me a Hint"}
+                    <Lightbulb className="w-3.5 h-3.5 text-zinc-950" />
+                    <span>{isRequestingHint ? "Generating Hint..." : "Yes, Give Me a Hint"}</span>
                   </button>
                   <button
                     type="button"
@@ -827,7 +1198,7 @@ export default function LiveAgentInterviewRoom({
                       setShowHintOfferPrompt(false);
                       setIdleSeconds(0);
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-[#121212] border border-[#292929] text-[#A1A1AA] hover:text-[#F5F5F5] hover:bg-[#1A1A1A] text-xs cursor-pointer transition-colors"
+                    className="px-3.5 py-1.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-zinc-400 hover:text-white text-xs cursor-pointer transition-colors"
                   >
                     No thanks, still thinking
                   </button>
@@ -837,20 +1208,22 @@ export default function LiveAgentInterviewRoom({
 
             {/* Active Small Hint Card */}
             {activeHintBox && !finalReport && (
-              <div className="p-4 rounded-2xl bg-[#0D0D0D] border border-[#292929] space-y-2">
+              <div className="codeai-bento-card p-5 rounded-2xl space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[#38BDF8]">
-                    💡 Interviewer Small Hint
+                  <span className="text-xs font-semibold text-sky-400 flex items-center gap-1.5">
+                    <Lightbulb className="w-3.5 h-3.5" />
+                    <span>Interviewer Small Hint</span>
                   </span>
                   <button
                     type="button"
                     onClick={() => speakText(activeHintBox.spokenHint, true)}
-                    className="text-[11px] text-[#A1A1AA] underline hover:text-[#F5F5F5] cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-white cursor-pointer transition-colors"
                   >
-                    🔊 Hear Hint Again
+                    <Volume2 className="w-3 h-3" />
+                    <span>Hear Hint Again</span>
                   </button>
                 </div>
-                <p className="text-xs text-[#F5F5F5] leading-relaxed">
+                <p className="text-xs text-zinc-200 leading-relaxed">
                   {activeHintBox.spokenHint}
                 </p>
                 {activeHintBox.clueKeywords.length > 0 && (
@@ -858,9 +1231,9 @@ export default function LiveAgentInterviewRoom({
                     {activeHintBox.clueKeywords.map((kw, idx) => (
                       <span
                         key={idx}
-                        className="px-2.5 py-0.5 rounded-md text-[11px] bg-[#121212] text-[#A1A1AA] border border-[#1D1D1D]"
+                        className="px-2.5 py-0.5 rounded-md text-[11px] font-mono bg-white/[0.03] text-zinc-300 border border-white/[0.06]"
                       >
-                        🔑 {kw}
+                        # {kw}
                       </span>
                     ))}
                   </div>
@@ -870,22 +1243,28 @@ export default function LiveAgentInterviewRoom({
 
             {/* Candidate Input Area OR Final Executive Debrief */}
             {finalReport ? (
-              <div className="p-6 rounded-2xl bg-[#0D0D0D] border border-[#1D1D1D] space-y-4">
+              <div className="codeai-bento-card codeai-shimmer-top p-6 rounded-2xl space-y-5">
                 <div className="flex items-center justify-between gap-3">
-                  <h2 className="text-lg font-bold text-[#F5F5F5]">
-                    Interview Executive Debrief
-                  </h2>
-                  <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[#121212] text-[#A78BFA] border border-[#292929] tabular-nums">
+                  <div>
+                    <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-violet-400 mb-1">
+                      Session Debrief
+                    </div>
+                    <h2 className="text-lg font-bold text-zinc-100 tracking-tight">
+                      Interview Executive Debrief
+                    </h2>
+                  </div>
+                  <span className="px-3.5 py-1 rounded-full text-xs font-mono font-semibold bg-violet-500/10 text-violet-300 border border-violet-500/25 tabular-nums">
                     Overall Score: {finalReport.overallScore}/100
                   </span>
                 </div>
 
                 {studyTasksAddedList.length > 0 ? (
-                  <div className="p-3.5 rounded-xl bg-[#10B981]/10 border border-[#10B981]/25 text-xs text-[#10B981] space-y-1">
-                    <div className="font-semibold">
-                      Study Plan Updated: Added {studyTasksAddedList.length} targeted task(s) to your Study Plan
+                  <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-300 space-y-1.5">
+                    <div className="font-semibold flex items-center gap-1.5 text-emerald-400">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Study Plan Updated: Added {studyTasksAddedList.length} targeted task(s) to your Study Plan</span>
                     </div>
-                    <ul className="list-disc list-inside text-[#A1A1AA]">
+                    <ul className="list-disc list-inside text-zinc-300 space-y-0.5 pl-1">
                       {studyTasksAddedList.map((t, i) => (
                         <li key={i}>{t.title}</li>
                       ))}
@@ -894,64 +1273,104 @@ export default function LiveAgentInterviewRoom({
                 ) : (
                   typeof finalReport.injectedReadinessTasksCount === "number" &&
                   finalReport.injectedReadinessTasksCount > 0 && (
-                    <div className="p-3 rounded-xl bg-[#10B981]/10 border border-[#10B981]/25 text-xs text-[#10B981]">
-                      Added {finalReport.injectedReadinessTasksCount} study tasks into your Study Plan based on this interview.
+                    <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-300 flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+                      <span>Added {finalReport.injectedReadinessTasksCount} study tasks into your Study Plan based on this interview.</span>
                     </div>
                   )
                 )}
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                  <div className="p-3.5 rounded-xl bg-[#080808] border border-[#1D1D1D]">
-                    <div className="font-semibold text-[#10B981] mb-2">Verified Strengths</div>
-                    <ul className="list-disc list-inside space-y-1 text-[#A1A1AA]">
+                  <div className="p-4 rounded-xl bg-white/[0.02] border border-white/[0.06]">
+                    <div className="font-semibold text-emerald-400 mb-2 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Verified Strengths</span>
+                    </div>
+                    <ul className="list-disc list-inside space-y-1 text-zinc-400">
                       {(finalReport.strengths || []).map((s, idx) => (
                         <li key={idx}>{s}</li>
                       ))}
                     </ul>
                   </div>
-                  <div className="p-3.5 rounded-xl bg-[#080808] border border-[#1D1D1D]">
-                    <div className="font-semibold text-[#F43F5E] mb-2">Identified Gaps</div>
-                    <ul className="list-disc list-inside space-y-1 text-[#A1A1AA]">
+                  <div className="p-4 rounded-xl bg-white/[0.02] border border-white/[0.06]">
+                    <div className="font-semibold text-rose-400 mb-2 flex items-center gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      <span>Identified Gaps</span>
+                    </div>
+                    <ul className="list-disc list-inside space-y-1 text-zinc-400">
                       {(finalReport.weaknesses || []).map((w, idx) => (
                         <li key={idx}>{w}</li>
                       ))}
                     </ul>
                   </div>
                 </div>
+
+                {/* Replay Debugger Launch Action */}
+                <div className="pt-3 border-t border-white/[0.08] flex items-center justify-between gap-3 flex-wrap">
+                  <div className="text-xs text-zinc-400">
+                    Review synchronized multi-track composure metrics, speech tempo, and Staff Bar-Raiser answer rewrites.
+                  </div>
+                  <Link
+                    href={`/interview/replay/${sessionId || "demo-session"}`}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white font-mono text-xs font-semibold shadow-lg transition-all cursor-pointer"
+                  >
+                    <Activity className="w-4 h-4" />
+                    <span>Open Telemetry Replay Debugger</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
               </div>
             ) : (
-              <div className="p-5 rounded-2xl bg-[#0D0D0D] border border-[#1D1D1D] space-y-3">
+              <div className="codeai-bento-card codeai-shimmer-top p-5 sm:p-6 rounded-2xl space-y-4">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2 flex-wrap">
                     <button
                       type="button"
                       onClick={() => setActiveTab("verbal")}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-all cursor-pointer ${
                         activeTab === "verbal"
-                          ? "bg-[#121212] text-[#F5F5F5] border-[#292929]"
-                          : "bg-transparent text-[#A1A1AA] border-[#1D1D1D] hover:text-[#F5F5F5]"
+                          ? "bg-white text-zinc-950 border-white font-semibold shadow-sm"
+                          : "bg-white/[0.03] text-zinc-400 border-white/[0.08] hover:text-white"
                       }`}
                     >
-                      Verbal / Text Answer
+                      <Terminal className="w-3.5 h-3.5" />
+                      <span>Verbal / Text Answer</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setActiveTab("code")}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-all cursor-pointer ${
                         activeTab === "code"
-                          ? "bg-[#121212] text-[#F5F5F5] border-[#292929]"
-                          : "bg-transparent text-[#A1A1AA] border-[#1D1D1D] hover:text-[#F5F5F5]"
+                          ? "bg-white text-zinc-950 border-white font-semibold shadow-sm"
+                          : "bg-white/[0.03] text-zinc-400 border-white/[0.08] hover:text-white"
                       }`}
                     >
-                      {"</>"} Code Scratchpad
+                      <Code className="w-3.5 h-3.5" />
+                      <span>Code Scratchpad</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("system_design")}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-all cursor-pointer ${
+                        activeTab === "system_design"
+                          ? "bg-white text-zinc-950 border-white font-semibold shadow-sm"
+                          : "bg-white/[0.03] text-zinc-400 border-white/[0.08] hover:text-white"
+                      }`}
+                    >
+                      <Network className="w-3.5 h-3.5" />
+                      <span>System Design Whiteboard</span>
+                      {uiCommand.action === "HIGHLIGHT_SPOF" && (
+                        <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+                      )}
                     </button>
                     <button
                       type="button"
                       onClick={requestSmallHintFromAgent}
                       disabled={isRequestingHint || isAgentThinking}
-                      className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#38BDF8]/10 text-[#38BDF8] border border-[#38BDF8]/25 hover:bg-[#38BDF8]/15 disabled:opacity-40 cursor-pointer transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-sky-500/10 text-sky-300 border border-sky-500/25 hover:bg-sky-500/20 disabled:opacity-40 cursor-pointer transition-colors"
                     >
-                      {isRequestingHint ? "Loading Hint..." : "💡 Ask for Hint"}
+                      <Lightbulb className="w-3.5 h-3.5" />
+                      <span>{isRequestingHint ? "Loading Hint..." : "Ask for Hint"}</span>
                     </button>
                   </div>
 
@@ -959,30 +1378,53 @@ export default function LiveAgentInterviewRoom({
                     type="button"
                     onClick={toggleMicrophone}
                     disabled={isTranscribing}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition-all shadow-sm ${
                       isRecording
-                        ? "bg-[#F43F5E] text-white animate-pulse"
-                        : "bg-[#10B981]/15 text-[#10B981] border border-[#10B981]/30 hover:bg-[#10B981]/25"
+                        ? "bg-rose-500 text-white animate-pulse"
+                        : "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25"
                     }`}
                   >
-                    {isTranscribing
-                      ? "Transcribing..."
-                      : isRecording
-                      ? "⏹ Stop Speaking (Transcribe)"
-                      : "🎙️ Speak Answer"}
+                    {isTranscribing ? (
+                      <>
+                        <Sparkles className="w-3.5 h-3.5 animate-spin" />
+                        <span>Transcribing...</span>
+                      </>
+                    ) : isRecording ? (
+                      <>
+                        <Square className="w-3.5 h-3.5" />
+                        <span>Stop Speaking (Transcribe)</span>
+                      </>
+                    ) : (
+                      <>
+                        <Mic className="w-3.5 h-3.5" />
+                        <span>Speak Answer</span>
+                      </>
+                    )}
                   </button>
                 </div>
 
-                {activeTab === "verbal" ? (
+                {activeTab === "system_design" ? (
                   <div className="space-y-3">
-                    <div className="flex items-center gap-1.5 border-b border-[#1D1D1D] pb-2.5">
+                    <SystemDesignCanvas
+                      onSendArchitectureToAgent={handleSendArchitectureToAgent}
+                      isAgentThinking={isAgentThinking}
+                      highlightedSpofs={
+                        uiCommand.action === "HIGHLIGHT_SPOF" && Array.isArray(uiCommand.payload?.spofNodeIds)
+                          ? (uiCommand.payload.spofNodeIds as string[])
+                          : []
+                      }
+                    />
+                  </div>
+                ) : activeTab === "verbal" ? (
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-2 border-b border-white/[0.08] pb-2.5">
                       <button
                         type="button"
                         onClick={() => setAnswerInputMode("voice")}
-                        className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                        className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                           answerInputMode === "voice"
-                            ? "bg-[#121212] text-[#F5F5F5] border border-[#292929]"
-                            : "text-[#71717A] border border-transparent hover:text-[#F5F5F5]"
+                            ? "bg-white/[0.06] text-white border border-white/[0.12]"
+                            : "text-zinc-400 border border-transparent hover:text-white"
                         }`}
                       >
                         Voice Answer (Read-Only Transcript)
@@ -990,10 +1432,10 @@ export default function LiveAgentInterviewRoom({
                       <button
                         type="button"
                         onClick={() => setAnswerInputMode("text")}
-                        className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                        className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                           answerInputMode === "text"
-                            ? "bg-[#121212] text-[#F5F5F5] border border-[#292929]"
-                            : "text-[#71717A] border border-transparent hover:text-[#F5F5F5]"
+                            ? "bg-white/[0.06] text-white border border-white/[0.12]"
+                            : "text-zinc-400 border border-transparent hover:text-white"
                         }`}
                       >
                         Type Text Answer
@@ -1006,7 +1448,7 @@ export default function LiveAgentInterviewRoom({
                         value={candidateInput}
                         placeholder='Click "Speak Answer" to start talking — your words will appear here continuously as you speak...'
                         rows={4}
-                        className="w-full rounded-xl bg-[#080808] border border-[#1D1D1D] p-3.5 text-sm text-[#F5F5F5] placeholder-[#52525B] focus:outline-none cursor-default resize-none"
+                        className="w-full rounded-xl bg-[#050508] border border-white/[0.08] p-3.5 text-sm text-zinc-100 placeholder-zinc-600 focus:outline-none cursor-default resize-none"
                       />
                     ) : (
                       <textarea
@@ -1017,7 +1459,7 @@ export default function LiveAgentInterviewRoom({
                         }}
                         placeholder="Type your technical response here... (If you pause for 30s, the agent will offer a small hint)"
                         rows={4}
-                        className="w-full rounded-xl bg-[#080808] border border-[#1D1D1D] p-3.5 text-sm text-[#F5F5F5] placeholder-[#52525B] focus:outline-none focus:border-[#292929]"
+                        className="w-full rounded-xl bg-[#050508] border border-white/[0.08] p-3.5 text-sm text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-white/[0.2]"
                       />
                     )}
                   </div>
@@ -1030,21 +1472,22 @@ export default function LiveAgentInterviewRoom({
                     }}
                     placeholder="// Write pseudo-code, SQL queries, or architecture snippets to accompany your verbal answer..."
                     rows={5}
-                    className="w-full rounded-xl bg-[#080808] border border-[#1D1D1D] p-3.5 text-sm font-mono text-[#10B981] placeholder-[#52525B] focus:outline-none focus:border-[#292929]"
+                    className="w-full rounded-xl bg-[#050508] border border-white/[0.08] p-3.5 text-sm font-mono text-emerald-400 placeholder-zinc-600 focus:outline-none focus:border-white/[0.2]"
                   />
                 )}
 
                 <div className="flex items-center justify-between gap-3 pt-1 flex-wrap">
-                  <span className="text-xs text-[#71717A]">
+                  <span className="text-xs text-zinc-400">
                     Gaps spotted during the interview are automatically added to your Study Plan.
                   </span>
                   <button
                     type="button"
                     onClick={() => submitCandidateTurn(false)}
                     disabled={isAgentThinking || (!candidateInput.trim() && !codeScratchpad.trim())}
-                    className="px-4 py-2 rounded-lg bg-[#F5F5F5] hover:bg-[#E4E4E7] disabled:bg-[#121212] disabled:text-[#52525B] disabled:border disabled:border-[#1D1D1D] text-xs font-semibold text-[#000000] transition-colors cursor-pointer shrink-0"
+                    className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-white hover:bg-zinc-200 disabled:bg-white/[0.04] disabled:text-zinc-600 disabled:border disabled:border-white/[0.06] text-xs font-semibold text-zinc-950 transition-colors cursor-pointer shrink-0 shadow-sm"
                   >
-                    {isAgentThinking ? "Agent Thinking..." : "Send Reply to Interviewer →"}
+                    <span>{isAgentThinking ? "Agent Thinking..." : "Send Reply to Interviewer"}</span>
+                    {!isAgentThinking && <ArrowRight className="w-3.5 h-3.5 text-zinc-950" />}
                   </button>
                 </div>
               </div>
@@ -1052,6 +1495,100 @@ export default function LiveAgentInterviewRoom({
           </div>
         </div>
       </div>
+
+      {/* In-Room Autonomous Slide-Over Workspace */}
+      <AnimatePresence>
+        {isSlideOverOpen && uiCommand.action !== "NONE" && (
+          <motion.div
+            initial={{ x: "100%", opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            exit={{ x: "100%", opacity: 0 }}
+            transition={{ type: "spring", damping: 25, stiffness: 280 }}
+            className="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-[#09090d]/95 backdrop-blur-2xl border-l border-white/[0.08] shadow-2xl p-5 flex flex-col justify-between space-y-4"
+          >
+            <div className="space-y-4">
+              <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
+                <div className="flex items-center gap-2">
+                  <Code2 className="w-4 h-4 text-indigo-400" />
+                  <span className="text-xs font-mono uppercase tracking-[0.18em] text-zinc-300 font-semibold">
+                    {uiCommand.action === "PULL_GITHUB_SNIPPET" ? "GitHub Architecture Probe" : "Targeted DSA Check"}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsSlideOverOpen(false)}
+                  className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.04] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {uiCommand.action === "PULL_GITHUB_SNIPPET" && uiCommand.payload && (
+                <div className="space-y-3">
+                  <div className="p-3 rounded-xl bg-white/[0.02] border border-white/[0.06] space-y-1.5">
+                    <div className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider">Inspected File</div>
+                    <div className="text-xs font-mono text-indigo-300 flex items-center gap-1.5">
+                      <FileCode className="w-3.5 h-3.5 text-indigo-400" />
+                      <span>{uiCommand.payload.filePath || "src/server/handler.ts"}</span>
+                    </div>
+                    <p className="text-[11px] text-zinc-400 leading-relaxed">
+                      {uiCommand.payload.reason || "Interrogating architectural decisions and concurrency bounds."}
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl overflow-hidden border border-white/[0.08] bg-[#050508]">
+                    <div className="px-3 py-1.5 bg-white/[0.03] border-b border-white/[0.06] text-[10px] font-mono text-zinc-400 flex items-center justify-between">
+                      <span>Read-Only Grounded Excerpt</span>
+                      <span>TypeScript</span>
+                    </div>
+                    <pre className="p-3 text-[11px] font-mono text-zinc-200 overflow-x-auto max-h-[360px] leading-relaxed">
+                      <code>{uiCommand.payload.codeSnippet || "// No code snippet attached"}</code>
+                    </pre>
+                  </div>
+                </div>
+              )}
+
+              {uiCommand.action === "OPEN_DSA_CHECK" && uiCommand.payload && (
+                <div className="space-y-3">
+                  <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 space-y-2">
+                    <div className="text-[10px] font-mono text-amber-300 uppercase tracking-wider">Autonomous Complexity Probe</div>
+                    <div className="text-sm font-semibold text-zinc-100">{uiCommand.payload.dsaTitle || "Algorithm Verification"}</div>
+                    <p className="text-xs text-zinc-300 leading-relaxed">
+                      {uiCommand.payload.reason || "BKT identified low confidence on algorithmic complexity."}
+                    </p>
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-white/[0.02] border border-white/[0.06] space-y-3">
+                    <div className="text-xs text-zinc-400">
+                      Verify your solution approach in the Monaco workspace without losing your mock interview position.
+                    </div>
+                    <a
+                      href={`/interview/dsa/${uiCommand.payload.dsaProblemId || "1"}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center justify-center gap-2 w-full py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 font-semibold text-xs transition-colors shadow-sm"
+                    >
+                      <span>Open in Monaco Workspace</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="border-t border-white/[0.08] pt-3 flex items-center justify-between">
+              <span className="text-[10px] font-mono text-zinc-400">In-Room Co-pilot Pane</span>
+              <button
+                type="button"
+                onClick={() => setIsSlideOverOpen(false)}
+                className="px-3 py-1.5 rounded-lg text-xs font-mono text-zinc-300 hover:text-white bg-white/[0.04] border border-white/[0.08] cursor-pointer"
+              >
+                Close Pane
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

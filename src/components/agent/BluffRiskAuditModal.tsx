@@ -203,7 +203,7 @@ export default function BluffRiskAuditModal({
                         {skill.skill_name}
                       </span>
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-rose-500/12 text-rose-300 border border-rose-500/30">
-                        ⚠️ On Resume: {skill.claimed_level} · Practice Level: {skill.verified_confidence}
+                        ️ On Resume: {skill.claimed_level} · Practice Level: {skill.verified_confidence}
                       </span>
                     </div>
 
@@ -273,7 +273,7 @@ export default function BluffRiskAuditModal({
                       className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#F5F5F5] hover:bg-[#E4E4E7] text-[#000000] font-semibold text-xs transition-colors cursor-pointer"
                     >
                       <Zap className="w-3.5 h-3.5" />
-                      <span>Option A: ⚡ Quick Skill Check (60s Quiz)</span>
+                      <span>Option A:  Quick Skill Check (60s Quiz)</span>
                     </button>
 
                     {/* Option B: Update Resume Bullet */}
@@ -296,7 +296,7 @@ export default function BluffRiskAuditModal({
                       ) : (
                         <>
                           <ShieldCheck className="w-3.5 h-3.5 text-emerald-200" />
-                          <span>Option B: 📝 Update Resume Bullet</span>
+                          <span>Option B:  Update Resume Bullet</span>
                         </>
                       )}
                     </button>

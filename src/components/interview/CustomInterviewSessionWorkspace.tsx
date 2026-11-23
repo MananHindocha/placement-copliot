@@ -85,7 +85,7 @@ export default function CustomInterviewSessionWorkspace({
           ? `Personalized practice interview for ${session.targetCompany} based on your resume projects and job description.`
           : `Personalized practice interview tailored to your resume projects and target role.`
       }
-      badgeLabel="✨ Custom Tailored Mode"
+      badgeLabel=" Custom Tailored Mode"
       badgeVariant="emerald"
       showRoleSelector={false}
       showCategoryFilters={false}

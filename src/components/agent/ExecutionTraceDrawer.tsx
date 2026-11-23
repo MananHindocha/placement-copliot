@@ -230,7 +230,7 @@ export function ExecutionTraceDrawer() {
                       disabled={isExecuting}
                       className="px-2.5 py-1 rounded-md bg-[#0D0D0D] hover:bg-[#121212] border border-[#1D1D1D] hover:border-[#292929] text-[11px] text-[#F5F5F5] transition-colors font-medium flex items-center gap-1 cursor-pointer"
                     >
-                      <span>🏢 Software Engineer Prep</span>
+                      <span> Software Engineer Prep</span>
                     </button>
                     <button
                       type="button"
@@ -243,7 +243,7 @@ export function ExecutionTraceDrawer() {
                       className="px-2.5 py-1 rounded-md bg-[#0D0D0D] hover:bg-[#121212] border border-[#1D1D1D] hover:border-[#292929] text-[11px] text-[#F43F5E] transition-colors font-medium flex items-center gap-1 cursor-pointer"
                     >
                       <ShieldAlert className="w-3 h-3 text-[#F43F5E]" />
-                      <span>🔍 Check Skill Accuracy</span>
+                      <span> Check Skill Accuracy</span>
                     </button>
                     <button
                       type="button"
@@ -256,7 +256,7 @@ export function ExecutionTraceDrawer() {
                       className="px-2.5 py-1 rounded-md bg-[#0D0D0D] hover:bg-[#121212] border border-[#1D1D1D] hover:border-[#292929] text-[11px] text-[#F5F5F5] transition-colors font-medium flex items-center gap-1 cursor-pointer"
                     >
                       <Layers className="w-3 h-3 text-[#A78BFA]" />
-                      <span>⚡ Skills Across Jobs</span>
+                      <span> Skills Across Jobs</span>
                     </button>
                   </div>
                 </div>
@@ -296,7 +296,7 @@ export function ExecutionTraceDrawer() {
                         : isFailed
                         ? "failed"
                         : "running";
-                      const statusIcon = isCompleted ? "✓" : isFailed ? "✗" : isReview ? "Review" : "...";
+                      const statusIcon = isCompleted ? "" : isFailed ? "" : isReview ? "Review" : "...";
 
                       return (
                         <div key={run.id} className="activity-item">

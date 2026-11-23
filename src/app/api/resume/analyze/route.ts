@@ -1091,11 +1091,11 @@ export async function POST(request: NextRequest) {
       engineSource = "heuristic";
     }
 
-    let engineDiagnostic = "⚡ Heuristic Engine Active (Fallback)";
+    let engineDiagnostic = " Heuristic Engine Active (Fallback)";
     if (engineSource === "gemini") {
-      engineDiagnostic = "✨ Google Gemini AI Active (Primary Engine)";
+      engineDiagnostic = " Google Gemini AI Active (Primary Engine)";
     } else if (engineSource === "groq") {
-      engineDiagnostic = "⚡ Groq Ultra-Fast AI Active (Failover Engine)";
+      engineDiagnostic = " Groq Ultra-Fast AI Active (Failover Engine)";
     }
 
     return NextResponse.json({
@@ -1104,7 +1104,7 @@ export async function POST(request: NextRequest) {
       pythonParserActive,
       diagnosticTip: pythonParserActive
         ? `PyMuPDF Document Extractor • ${engineDiagnostic}`
-        : `⚡ Native Next.js Parser • ${engineDiagnostic}`,
+        : ` Native Next.js Parser • ${engineDiagnostic}`,
     });
   } catch (err: unknown) {
     return NextResponse.json(

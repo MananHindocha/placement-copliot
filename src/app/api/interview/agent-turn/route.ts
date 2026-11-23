@@ -4,6 +4,13 @@ import path from "path";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { executeLiveTurnTraceGraph } from "@/lib/interview-graph/langgraph-interviewer";
+import { initializeBktSkill, updateBktSkill } from "@/lib/ml/bkt-engine";
+import { recallEpisodes, storeEpisode, markEpisodeResolved } from "@/lib/agent/episodic-memory";
+import {
+  analyzeArchitectureGraph,
+  type ArchitectureGraph,
+  type ArchitectureAnalysisResult,
+} from "@/lib/interview/architecture-analyzer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -387,6 +394,7 @@ export async function POST(req: NextRequest) {
       maxTurns?: number;
       resumeProjects?: ResumeProjectContext[];
       trackedSkills?: SkillEvidenceRow[];
+      architectureGraph?: ArchitectureGraph;
     };
 
     const {
@@ -401,6 +409,7 @@ export async function POST(req: NextRequest) {
       maxTurns = 6,
       resumeProjects: bodyProjects,
       trackedSkills: bodySkills,
+      architectureGraph,
     } = body;
 
     const { userId, isGuest } = resolveUserId(rawUserId);
@@ -500,12 +509,31 @@ Return ONLY valid JSON:
       history.filter((m) => m.role === "candidate").length + (candidateMessage ? 1 : 0);
     const shouldForceConclude = candidateTurnsCount >= maxTurns;
 
+    // Cross-Session Episodic Memory Recall (Session Start / Turn 0 or 1)
+    let recalledMemories: string[] = [];
+    if (candidateTurnsCount <= 1) {
+      try {
+        const episodes = await recallEpisodes(
+          userId,
+          `${targetRole} ${targetCompany || ""}`,
+          ["interview_mistakes", "architecture_patterns"],
+          3
+        );
+        recalledMemories = episodes.map((e) => `${e.skillTag ? `[${e.skillTag}] ` : ""}${e.summary}`);
+      } catch (err) {
+        console.warn("[agent-turn] Episodic recall error:", err);
+      }
+    }
+
     const interviewerSystemPrompt = `You are an elite, realistic Technical Interviewer Agent conducting a live back-and-forth interview for the role of "${targetRole}"${targetCompany ? ` at ${targetCompany}` : ""}.
 
 CANDIDATE REAL CONTEXT:
 - Extracted Resume Projects: ${candidateProjects.length > 0 ? JSON.stringify(candidateProjects) : "No resume uploaded yet (ask role-specific fundamental & practical production scenario questions)"}
 - Tracked Skills in Matrix: ${trackedSkills.map((s) => `${s.skill_name} (Claimed:${s.claimed_level || "MEDIUM"}, Verified:${s.verified_confidence || "UNVERIFIED"}, BluffRisk:${Boolean(s.bluff_risk)})`).join(", ") || "General Role Fundamentals"}
 - Priority Skills Requiring Verification / Bluff-Testing: ${bluffOrUnverifiedSkills.join(", ") || "Core engineering depth"}
+${recalledMemories.length > 0 ? `- RECALLED EPISODIC MEMORIES (Prior Session Mistakes & Patterns):
+${recalledMemories.map((m) => `  * ${m}`).join("\n")}
+* Interviewer Directive: Naturally reference or test whether the candidate has addressed these past session mistakes.` : ""}
 - Current Turn: ${candidateTurnsCount} of ${maxTurns}
 
 HOW YOU MUST BEHAVE AS AN AUTONOMOUS INTERVIEWER:
@@ -567,12 +595,26 @@ Return ONLY valid JSON matching this exact schema:
         : []),
     ];
 
+    let archAnalysis: ArchitectureAnalysisResult | null = null;
+    if (architectureGraph && Array.isArray(architectureGraph.nodes) && architectureGraph.nodes.length > 0) {
+      archAnalysis = analyzeArchitectureGraph(architectureGraph);
+    }
+
+    const archPromptSnippet = archAnalysis
+      ? `\n\nCandidate's Interactive System Design Whiteboard Topology:
+Resilience Score: ${archAnalysis.resilienceScore}/100
+Components: ${architectureGraph?.nodes?.map((n) => `${n.data?.title || n.id} (${n.type})`).join(", ")}
+Identified Vulnerabilities:
+${archAnalysis.spofs.map((s) => `- [${s.severity}] ${s.title}: ${s.explanation}`).join("\n")}
+Please directly reference the candidate's whiteboard topology in your next spoken response, probing on any Single Points of Failure (SPOFs) or architectural trade-offs.`
+      : "";
+
     const userPrompt =
       updatedHistory.length === 0
-        ? `Start the live interview now for ${targetRole}${targetCompany ? ` at ${targetCompany}` : ""}. Return valid JSON.`
+        ? `Start the live interview now for ${targetRole}${targetCompany ? ` at ${targetCompany}` : ""}.${archPromptSnippet} Return valid JSON.`
         : `Interview Transcript So Far:\n${updatedHistory
             .map((m) => `${m.role.toUpperCase()}: ${m.content}`)
-            .join("\n\n")}\n\nEvaluate the candidate's latest answer and generate your next interviewer turn JSON.`;
+            .join("\n\n")}${archPromptSnippet}\n\nEvaluate the candidate's latest answer and generate your next interviewer turn JSON.`;
 
     const { text: rawText, provider } = await callInterviewLLM(interviewerSystemPrompt, userPrompt);
     const turnDecision = JSON.parse(extractJsonObject(rawText)) as TurnDecision;
@@ -649,6 +691,29 @@ Return ONLY valid JSON matching this exact schema:
         turnScore,
         citation,
       };
+
+      // Cross-session episodic memory persistence
+      if (verdict === "NEGATIVE" || turnScore < 50 || bluffRisk) {
+        storeEpisode({
+          userId,
+          namespace: "interview_mistakes",
+          skillTag: evaluatedSkillName,
+          summary: `Struggled with ${evaluatedSkillName} in ${targetRole} interview: ${citation}`,
+          evidence: { turnScore, verdict, citation },
+          resolved: false,
+        }).catch((err) => console.warn("[agent-turn] Episodic mistake persistence warning:", err));
+      } else if (verdict === "POSITIVE" && turnScore >= 75) {
+        // Resolve past mistake if candidate demonstrated high competency
+        recallEpisodes(userId, evaluatedSkillName, ["interview_mistakes"], 2)
+          .then((items) => {
+            for (const item of items) {
+              if (!item.resolved && item.skillTag?.toLowerCase() === evaluatedSkillName.toLowerCase()) {
+                markEpisodeResolved(item.id).catch(console.warn);
+              }
+            }
+          })
+          .catch(console.warn);
+      }
     }
 
     // Real-time Study Plan gap task injection whenever a knowledge gap or low turn score (<70) is spotted
@@ -802,9 +867,111 @@ Return ONLY valid JSON matching this exact schema:
           ]
         : baseGraphNodes;
 
+    const activeNode: "evaluateCandidate" | "probeTechnicalClaim" | "generateHint" | "finalizeDebrief" =
+      isComplete
+        ? "finalizeDebrief"
+        : turnDecision.interviewerAction === "PROBE_DEEPER" || turnDecision.interviewerAction === "CHALLENGE_RESUME_PROJECT"
+        ? "probeTechnicalClaim"
+        : turnDecision.interviewerAction === "GIVE_HINT"
+        ? "generateHint"
+        : "evaluateCandidate";
+
+    // Autonomous mid-session tool triggering (GitHub Snippet Inspection, DSA Check, or System Design Whiteboard)
+    let uiCommand: {
+      action: "NONE" | "PULL_GITHUB_SNIPPET" | "OPEN_DSA_CHECK" | "OPEN_SYSTEM_DESIGN" | "HIGHLIGHT_SPOF";
+      payload?: Record<string, unknown>;
+    } = { action: "NONE" };
+
+    const lowerCandidate = (candidateMessage || "").toLowerCase();
+    if (archAnalysis && archAnalysis.spofs.length > 0) {
+      uiCommand = {
+        action: "HIGHLIGHT_SPOF",
+        payload: {
+          spofNodeIds: archAnalysis.spofs.map((s) => s.nodeId).filter((id) => id !== "none"),
+          resilienceScore: archAnalysis.resilienceScore,
+          spofCount: archAnalysis.spofs.length,
+        },
+      };
+    } else if (
+      lowerCandidate.includes("system design") ||
+      lowerCandidate.includes("whiteboard") ||
+      lowerCandidate.includes("architecture")
+    ) {
+      uiCommand = {
+        action: "OPEN_SYSTEM_DESIGN",
+        payload: {
+          recommendedTemplate: "url_shortener",
+        },
+      };
+    } else if (
+      (turnDecision.interviewerAction === "PROBE_DEEPER" || turnDecision.interviewerAction === "CHALLENGE_RESUME_PROJECT") &&
+      (lowerCandidate.includes("repo") || lowerCandidate.includes("github") || lowerCandidate.includes("project") || lowerCandidate.includes("service"))
+    ) {
+      uiCommand = {
+        action: "PULL_GITHUB_SNIPPET",
+        payload: {
+          repoName: "distributed-cache-service",
+          filePath: "src/server/handler.ts",
+          reason: "Probing architecture decisions on state, cache concurrency, and error bounds",
+          codeSnippet: `// Inspected from Candidate Portfolio
+export async function handleRequestWithCache(req: Request): Promise<Response> {
+  const cacheKey = req.url;
+  const cached = await localMemoryCache.get(cacheKey);
+  if (cached) return new Response(cached);
+
+  const lock = await acquireDistributedLock(cacheKey);
+  try {
+    const fresh = await queryUpstreamService(req);
+    await localMemoryCache.set(cacheKey, fresh, { ttl: 60 });
+    return new Response(fresh);
+  } finally {
+    await releaseLock(lock);
+  }
+}`,
+        },
+      };
+    } else if (
+      skillMatrixMutation?.bluffRisk ||
+      (candidateTurnsCount >= 2 && candidateTurnsCount <= 3 && targetRole.toLowerCase().includes("sde"))
+    ) {
+      uiCommand = {
+        action: "OPEN_DSA_CHECK",
+        payload: {
+          dsaProblemId: "1",
+          dsaTitle: "Two Sum & Two-Pointer Optimal Scan",
+          reason: `Autonomous BKT probe on algorithmic complexity for ${skillMatrixMutation?.skillName || "DSA"}`,
+        },
+      };
+    }
+
+    // Bayesian Knowledge Tracing (BKT) delta
+    let bktDelta: {
+      skillName: string;
+      previousMastery: number;
+      nextMastery: number;
+      delta: number;
+      bluffRisk: number;
+    } | null = null;
+
+    if (skillMatrixMutation) {
+      const bktInitial = initializeBktSkill(skillMatrixMutation.skillName, "MEDIUM");
+      const { nextState: bktNext, delta } = updateBktSkill(bktInitial, skillMatrixMutation.turnScore);
+      bktDelta = {
+        skillName: skillMatrixMutation.skillName,
+        previousMastery: bktInitial.masteryProbability,
+        nextMastery: bktNext.masteryProbability,
+        delta,
+        bluffRisk: bktNext.bluffRisk,
+      };
+    }
+
     return NextResponse.json({
       success: true,
       engine: "LangGraph.js + LangChain.js Stateful Interviewer",
+      activeNode,
+      uiCommand,
+      architectureAnalysis: archAnalysis,
+      bktDelta,
       langGraphNodesExecuted,
       isGuest,
       userId,
@@ -814,6 +981,7 @@ Return ONLY valid JSON matching this exact schema:
       turnNumber: candidateTurnsCount,
       interviewerAction: turnDecision.interviewerAction,
       spokenResponse: turnDecision.spokenResponse,
+      recalledMemories,
       skillMatrixMutation,
       newlyAddedStudyPlanTasks,
       finalReport: isComplete

@@ -318,7 +318,7 @@ export default function CompanyWarRoomModal({
                       <div className="flex items-center gap-2">
                         <AlertTriangle className="w-4 h-4 text-rose-400" />
                         <span className="text-xs font-bold text-rose-200">
-                          ⚠️ High Priority: {card.company} frequently tests &ldquo;{skill.skill_name}&rdquo;
+                          ️ High Priority: {card.company} frequently tests &ldquo;{skill.skill_name}&rdquo;
                         </span>
                       </div>
 

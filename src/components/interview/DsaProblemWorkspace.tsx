@@ -114,6 +114,7 @@ export default function DsaProblemWorkspace({
   const [activeHintIdx, setActiveHintIdx] = useState(0);
   const [showOaVerbalBar, setShowOaVerbalBar] = useState(true);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [justPassedAll, setJustPassedAll] = useState(false);
 
   // Interactive Bar-Raiser Follow-Up Probe State
   const [agentActionPill, setAgentActionPill] = useState<string | null>(null);
@@ -247,7 +248,12 @@ export default function DsaProblemWorkspace({
           setDsaStatus(problem.number, "attempted");
         } else {
           setConsoleTab("review");
-          setDsaStatus(problem.number, data.status === "Accepted" ? "solved" : "attempted");
+          const isSolved = data.status === "Accepted";
+          setDsaStatus(problem.number, isSolved ? "solved" : "attempted");
+          if (isSolved) {
+            setJustPassedAll(true);
+            setTimeout(() => setJustPassedAll(false), 2500);
+          }
         }
       }
 
@@ -662,7 +668,7 @@ export default function DsaProblemWorkspace({
                 <div className="flex items-center gap-2">
                   <Mic className="w-4 h-4 text-[#10B981]" />
                   <span className="text-xs font-bold text-[#F5F5F5]">
-                    🎙️ Explain Approach Out Loud
+                    ️ Explain Approach Out Loud
                   </span>
                   <span className="text-[10px] text-[#71717A]">
                     (Evaluated by Bar-Raiser)
@@ -952,7 +958,10 @@ export default function DsaProblemWorkspace({
             </div>
 
             {/* Editor Surface */}
-            <div className="rounded-xl border border-[#1D1D1D] overflow-hidden bg-[#050505]">
+            <div className="relative rounded-xl border border-[#1D1D1D] overflow-hidden bg-[#050505]">
+              {justPassedAll && (
+                <div className="absolute inset-0 pointer-events-none bg-gradient-to-r from-emerald-500/0 via-emerald-500/20 to-emerald-500/0 border-2 border-emerald-500/60 rounded-xl z-20 transition-all duration-700 animate-pulse" />
+              )}
               <div className="flex font-mono text-xs max-h-[440px] overflow-hidden">
                 {/* Line Numbers Gutter */}
                 <div className="select-none py-3 px-2.5 text-right text-[#52525B] bg-[#000000] border-r border-[#1D1D1D] font-mono text-xs shrink-0 tabular-nums">
@@ -972,13 +981,27 @@ export default function DsaProblemWorkspace({
                 />
               </div>
 
-              {/* Status Bar */}
+              {/* Tactical Status Bar */}
               <div className="flex items-center justify-between px-3 py-1.5 bg-[#000000] border-t border-[#1D1D1D] text-[10px] text-[#71717A] font-mono tabular-nums">
-                <div>
-                  {selectedLanguage.toUpperCase()} • {currentDsaCode.split("\n").length} lines • {currentDsaCode.length} chars
+                <div className="flex items-center gap-2">
+                  <span className="text-[#F5F5F5] font-semibold">{selectedLanguage.toUpperCase()}</span>
+                  <span>•</span>
+                  <span>{currentDsaCode.split("\n").length} lines</span>
+                  <span>•</span>
+                  <span>T: {claimedTimeComplexity}</span>
+                  <span>•</span>
+                  <span>S: {claimedSpaceComplexity}</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span>Tab: 2 spaces</span>
+                  {runCodeResult && (
+                    <span
+                      className={`font-semibold ${
+                        runCodeResult.status === "Accepted" ? "text-emerald-400" : "text-amber-400"
+                      }`}
+                    >
+                      {runCodeResult.status.toUpperCase()} ({runCodeResult.passedCount}/{runCodeResult.totalCount})
+                    </span>
+                  )}
                   <span>•</span>
                   <span>UTF-8</span>
                 </div>
@@ -1201,7 +1224,7 @@ export default function DsaProblemWorkspace({
                             >
                               <div className="flex items-center justify-between font-bold">
                                 <span>Test Case {i + 1}</span>
-                                <span>{tr.passed ? "✓ Passed" : "✕ Failed"}</span>
+                                <span>{tr.passed ? " Passed" : " Failed"}</span>
                               </div>
                               <div className="text-[11px] text-[#71717A]">
                                 Input: <span className="text-[#F5F5F5]">{tr.input}</span>
@@ -1269,7 +1292,7 @@ export default function DsaProblemWorkspace({
                               </span>
                             </div>
                             <span className="text-[10px] text-[#10B981] block font-medium">
-                              {runCodeResult.codeReview.complexityMatch ? "✓ Matches optimal bound" : "⚠️ Suboptimal time complexity"}
+                              {runCodeResult.codeReview.complexityMatch ? " Matches optimal bound" : "️ Suboptimal time complexity"}
                             </span>
                           </div>
 

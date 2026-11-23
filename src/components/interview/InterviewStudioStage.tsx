@@ -259,7 +259,7 @@ export default function InterviewStudioStage({
   const [showCodeExcerpt, setShowCodeExcerpt] = useState<boolean>(true);
   const [grillThread, setGrillThread] = useState<GrillThreadTurn[]>([]);
   const [agentActionLabel, setAgentActionLabel] = useState<string>(
-    "⚡ Agent Action: Cross-Examining Repo File"
+    " Agent Action: Cross-Examining Repo File"
   );
   const [idleSeconds, setIdleSeconds] = useState<number>(0);
   const [showIdleHintOffer, setShowIdleHintOffer] = useState<boolean>(false);
@@ -325,7 +325,7 @@ export default function InterviewStudioStage({
       setHintOfferedThisQuestion(false);
       setAgentHintCard(null);
       setIdleSeconds(0);
-      setAgentActionLabel("⚡ Agent Action: Cross-Examining Repo File");
+      setAgentActionLabel(" Agent Action: Cross-Examining Repo File");
       if (requireManualStart) setInterviewLifecycle("preparing");
     } else if (mode === "grill") {
       setQuestions([]);
@@ -435,8 +435,8 @@ export default function InterviewStudioStage({
       setAgentHintCard(null);
       setAgentActionLabel(
         activeQuestion?.referencedFiles?.[0]
-          ? `⚡ Agent Action: Cross-Examining ${activeQuestion.referencedFiles[0]}`
-          : "⚡ Agent Action: Cross-Examining Repo File"
+          ? ` Agent Action: Cross-Examining ${activeQuestion.referencedFiles[0]}`
+          : " Agent Action: Cross-Examining Repo File"
       );
       if (activeQuestion && ttsEnabled) {
         speakText(`Welcome to your ${selectedRole} interview. Let's begin with your first question: ${activeQuestion.question}`);
@@ -470,7 +470,7 @@ export default function InterviewStudioStage({
       });
       const data = await res.json();
       if (data?.success && data.spokenHint) {
-        setAgentActionLabel("💡 Agent Action: Giving Code Hint");
+        setAgentActionLabel(" Agent Action: Giving Code Hint");
         setAgentHintCard({
           spokenHint: data.spokenHint,
           clueKeywords: Array.isArray(data.clueKeywords) ? data.clueKeywords : [],
@@ -1009,10 +1009,10 @@ export default function InterviewStudioStage({
         const targetFileName = activeQuestion.referencedFiles?.[0] || "project implementation";
         const actionBadgeText =
           grillData.agentAction === "LEVEL_UP_NEXT_FILE"
-            ? `🔥 Agent Action: Verified Code Defense in ${targetFileName} & Escalating Level`
+            ? ` Agent Action: Verified Code Defense in ${targetFileName} & Escalating Level`
             : grillData.agentAction === "PROBE_CODE_EDGE_CASE"
-            ? `🔍 Agent Action: Challenging Edge Case in ${targetFileName}`
-            : `🛠️ Agent Action: Clarifying Code Flow in ${targetFileName}`;
+            ? ` Agent Action: Challenging Edge Case in ${targetFileName}`
+            : `️ Agent Action: Clarifying Code Flow in ${targetFileName}`;
         setAgentActionLabel(actionBadgeText);
 
         const nextAgentReply = [
@@ -1248,8 +1248,8 @@ export default function InterviewStudioStage({
     setAgentHintCard(null);
     setAgentActionLabel(
       nextQuestion?.referencedFiles?.[0]
-        ? `⚡ Agent Action: Cross-Examining ${nextQuestion.referencedFiles[0]}`
-        : "⚡ Agent Action: Cross-Examining Repo File"
+        ? ` Agent Action: Cross-Examining ${nextQuestion.referencedFiles[0]}`
+        : " Agent Action: Cross-Examining Repo File"
     );
   };
 
@@ -1300,8 +1300,8 @@ export default function InterviewStudioStage({
     setAgentHintCard(null);
     setAgentActionLabel(
       activeQuestion.referencedFiles?.[0]
-        ? `🔍 Agent Action: Probing Follow-Up in ${activeQuestion.referencedFiles[0]}`
-        : "🔍 Agent Action: Probing Code Edge Case"
+        ? ` Agent Action: Probing Follow-Up in ${activeQuestion.referencedFiles[0]}`
+        : " Agent Action: Probing Code Edge Case"
     );
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -1461,7 +1461,7 @@ export default function InterviewStudioStage({
             <CheckCircle2 className="w-4 h-4 text-[#10B981]" /> {saveSuccessMsg}
           </span>
           <button type="button" onClick={() => setSaveSuccessMsg(null)} className="text-[#10B981] hover:text-[#F5F5F5] cursor-pointer">
-            ✕
+            
           </button>
         </div>
       )}
@@ -1665,7 +1665,7 @@ export default function InterviewStudioStage({
                   </div>
 
                   <div className="text-xs text-[#A1A1AA] bg-[#0A0A0A] px-3 py-2 rounded-lg border border-[#1D1D1D] max-w-md">
-                    💬 {session.feedback}
+                     {session.feedback}
                   </div>
                 </div>
               </Card>
@@ -1698,7 +1698,7 @@ export default function InterviewStudioStage({
           {/* Study Plan Auto-Remediation Toast Notification */}
           {studyPlanToast && (
             <div className="p-3.5 rounded-xl bg-emerald-500/12 border border-emerald-500/35 text-emerald-200 text-xs flex items-center justify-between gap-3 animate-fadeIn">
-              <span>✅ {studyPlanToast}</span>
+              <span> {studyPlanToast}</span>
               <button
                 type="button"
                 onClick={() => setStudyPlanToast(null)}
@@ -1795,7 +1795,7 @@ export default function InterviewStudioStage({
                           className="px-3 py-1.5 text-[11px] font-medium bg-[#121212] hover:bg-[#1A1A1A] border border-[#292929] text-[#F5F5F5] rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
                         >
                           <Sparkles className="w-3.5 h-3.5 text-[#A78BFA]" />
-                          <span>⚡ Virtual AI Avatar Mode</span>
+                          <span> Virtual AI Avatar Mode</span>
                         </button>
                       </div>
                     </div>
@@ -2101,7 +2101,7 @@ export default function InterviewStudioStage({
                         )}
                       >
                         <div className="text-[10px] font-bold text-[#A1A1AA] mb-0.5">
-                          {turn.role === "candidate" ? "You (Candidate)" : "🤖 AI Project Bar-Raiser"}
+                          {turn.role === "candidate" ? "You (Candidate)" : " AI Project Bar-Raiser"}
                         </div>
                         {turn.content}
                       </div>
@@ -2173,7 +2173,7 @@ export default function InterviewStudioStage({
                 <div className="p-4 rounded-xl bg-cyan-950/45 border border-cyan-500/45 flex flex-wrap items-center justify-between gap-3 animate-fadeIn">
                   <div className="space-y-0.5 text-xs">
                     <div className="font-bold text-cyan-300">
-                      💡 30s Thinking Pause Detected — Need a Small Code Hint?
+                       30s Thinking Pause Detected — Need a Small Code Hint?
                     </div>
                     <p className="text-[#D4D4D8]">
                       Want a directional nudge on {activeQuestion?.referencedFiles?.[0] || "this module"}?
@@ -2187,7 +2187,7 @@ export default function InterviewStudioStage({
                       disabled={isLoadingAgentHint}
                       className="bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs"
                     >
-                      {isLoadingAgentHint ? "Loading Hint..." : "💡 Yes, Give Me a Hint"}
+                      {isLoadingAgentHint ? "Loading Hint..." : " Yes, Give Me a Hint"}
                     </Button>
                     <Button
                       variant="secondary"
@@ -2204,7 +2204,7 @@ export default function InterviewStudioStage({
               {/* Active Directional Hint Box */}
               {mode === "grill" && agentHintCard && (
                 <div className="p-4 rounded-xl bg-cyan-950/30 border border-cyan-500/35 text-xs space-y-2 animate-fadeIn">
-                  <div className="font-semibold text-cyan-300">💡 Agent Directional Hint:</div>
+                  <div className="font-semibold text-cyan-300"> Agent Directional Hint:</div>
                   <p className="text-[#E4E4E7] leading-relaxed">{agentHintCard.spokenHint}</p>
                   {agentHintCard.clueKeywords.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
@@ -2213,7 +2213,7 @@ export default function InterviewStudioStage({
                           key={idx}
                           className="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-200 border border-cyan-500/30 text-[11px] font-mono"
                         >
-                          🔑 {kw}
+                           {kw}
                         </span>
                       ))}
                     </div>
@@ -2473,17 +2473,17 @@ export default function InterviewStudioStage({
                               {levelUpBanner.decision === "LEVEL_UP_HARDER_QUESTION" ? (
                                 <>
                                   <Rocket className="w-3.5 h-3.5 text-amber-400" />
-                                  🔥 LEVEL UP (Score: {levelUpBanner.score}/100)! Promoted to Level {levelUpBanner.nextLevel}/3 Bar-Raiser Question
+                                   LEVEL UP (Score: {levelUpBanner.score}/100)! Promoted to Level {levelUpBanner.nextLevel}/3 Bar-Raiser Question
                                 </>
                               ) : levelUpBanner.decision === "PROBE_CURRENT_LEVEL" ? (
                                 <>
                                   <Zap className="w-3.5 h-3.5 text-indigo-400" />
-                                  🎯 Adaptive Calibration (Score: {levelUpBanner.score}/100) — Level {levelUpBanner.nextLevel}/3 Targeted Probe Injected
+                                   Adaptive Calibration (Score: {levelUpBanner.score}/100) — Level {levelUpBanner.nextLevel}/3 Targeted Probe Injected
                                 </>
                               ) : (
                                 <>
                                   <Target className="w-3.5 h-3.5 text-emerald-400" />
-                                  🛠️ Foundation Stepped to Level {levelUpBanner.nextLevel}/3 (Score: {levelUpBanner.score}/100)
+                                  ️ Foundation Stepped to Level {levelUpBanner.nextLevel}/3 (Score: {levelUpBanner.score}/100)
                                 </>
                               )}
                             </span>

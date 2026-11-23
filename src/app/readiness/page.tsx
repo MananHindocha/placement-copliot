@@ -50,6 +50,10 @@ import {
 import { clsx } from "clsx";
 import DigitalTwinMatrix from "@/components/agent/DigitalTwinMatrix";
 import MultiCompanyOverlapCard from "@/components/agent/MultiCompanyOverlapCard";
+import { AdaptiveStudyPlanPanel } from "@/components/agent/AdaptiveStudyPlanPanel";
+import { AnimatedCounter } from "@/components/ui/AnimatedCounter";
+import { motion, AnimatePresence } from "framer-motion";
+import { simulateReadiness, type ReadinessFeatures, type ProbabilisticReadinessResult } from "@/lib/ml/readiness-model";
 
 function toSkillLabel(item: any): string {
   if (!item) return "";
@@ -258,6 +262,12 @@ export default function ReadinessPage() {
   const [newCategory, setNewCategory] = useState<ReadinessMilestone["category"]>("skills");
   const [newPriority, setNewPriority] = useState<"high" | "medium" | "low">("medium");
 
+  // What-If Readiness Simulator Interactive Overrides
+  const [overrideDsa, setOverrideDsa] = useState(0); // 0 to 15
+  const [overrideBluffs, setOverrideBluffs] = useState(0); // 0 to 5
+  const [overrideAtsImpact, setOverrideAtsImpact] = useState(55); // 30% to 100%
+  const [overrideMockConf, setOverrideMockConf] = useState(65); // 40% to 100%
+
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3000);
@@ -444,6 +454,42 @@ export default function ReadinessPage() {
   const pending = milestones.filter((m) => !m.completed);
   const done = milestones.filter((m) => m.completed);
 
+  // Compute Base Features from Active Digital Twin State
+  const baseFeatures: ReadinessFeatures = useMemo(() => {
+    const skills = digitalTwin?.skills || [];
+    const meanMastery = skills.length > 0
+      ? skills.reduce((acc, s) => acc + (s.mastery_probability ?? (s.verified_confidence === "HIGH" ? 0.8 : s.verified_confidence === "MEDIUM" ? 0.5 : 0.2)), 0) / skills.length
+      : 0.45;
+    const bluffPenalty = Math.min(1, Math.max(0, (bluffRiskCount || 0) * 0.15));
+
+    return {
+      bktMastery: Number(meanMastery.toFixed(2)),
+      bluffRiskPenalty: Number(bluffPenalty.toFixed(2)),
+      dsaSolveRate: 0.35,
+      resumeJdCosine: 0.55,
+      atsQuantifiedImpact: 0.45,
+      githubGrillScore: 0.50,
+      deliveryConfidence: 0.60,
+    };
+  }, [digitalTwin?.skills, bluffRiskCount]);
+
+  // Real-time What-If Simulation Evaluation (60 FPS, Zero Network Overhead)
+  const whatIfSimulation = useMemo(() => {
+    const adjustedDsa = Math.min(1, baseFeatures.dsaSolveRate + (overrideDsa / 15) * 0.45);
+    const adjustedBluff = Math.max(0, baseFeatures.bluffRiskPenalty - (overrideBluffs / 5) * baseFeatures.bluffRiskPenalty);
+    const adjustedMastery = Math.min(1, baseFeatures.bktMastery + (overrideBluffs / 5) * 0.20);
+    const adjustedAts = overrideAtsImpact / 100;
+    const adjustedConf = overrideMockConf / 100;
+
+    return simulateReadiness(baseFeatures, {
+      dsaSolveRate: adjustedDsa,
+      bluffRiskPenalty: adjustedBluff,
+      bktMastery: adjustedMastery,
+      atsQuantifiedImpact: adjustedAts,
+      deliveryConfidence: adjustedConf,
+    });
+  }, [baseFeatures, overrideDsa, overrideBluffs, overrideAtsImpact, overrideMockConf]);
+
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-16">
       <title>Study Plan</title>
@@ -491,43 +537,292 @@ export default function ReadinessPage() {
               }}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#121212] hover:bg-[#1A1A1A] border border-[#292929] text-[#F5F5F5] font-semibold text-xs transition-colors cursor-pointer shrink-0"
             >
-              <span>✨ Refresh My Plan</span>
+              <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Refresh My Plan</span>
             </button>
           </div>
 
-          {/* ─── SECTION 1: SCORE RING & SECTION 2: WHAT THIS SCORE MEANS ─── */}
-          <div className="flex flex-col items-center justify-center p-6 bg-[#0D0D0D] rounded-xl border border-[#1D1D1D] text-center space-y-3">
-            <div className="relative flex items-center justify-center w-28 h-28 shrink-0">
-              <svg className="w-28 h-28 -rotate-90" viewBox="0 0 80 80">
-                <circle cx="40" cy="40" r="34" fill="none" stroke="#1D1D1D" strokeWidth="6" />
+          {/* ─── SECTION 1: DUAL-ARC READINESS GAUGE & WHAT-IF PROJECTION ─── */}
+          <div className="flex flex-col items-center justify-center p-8 bg-[#09090f]/90 rounded-2xl border border-white/[0.08] text-center space-y-4 codeai-bento-card codeai-shimmer-top relative overflow-hidden">
+            {/* Viewport Micro Aura */}
+            <div className="absolute top-0 left-1/2 -translate-x-1/2 w-80 h-32 bg-indigo-500/10 blur-3xl pointer-events-none" />
+
+            <div className="relative flex items-center justify-center w-36 h-36 shrink-0">
+              <svg className="w-36 h-36 -rotate-90 overflow-visible" viewBox="0 0 100 100">
+                <defs>
+                  <linearGradient id="solidArcGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#818cf8" />
+                    <stop offset="100%" stopColor="#c084fc" />
+                  </linearGradient>
+                  <linearGradient id="ghostArcGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#34d399" />
+                    <stop offset="100%" stopColor="#22d3ee" />
+                  </linearGradient>
+                </defs>
+
+                {/* Background Track */}
+                <circle cx="50" cy="50" r="42" fill="none" stroke="rgba(255, 255, 255, 0.05)" strokeWidth="7" />
+
+                {/* SOLID ARC: Current Calibrated Baseline */}
                 <circle
-                  cx="40"
-                  cy="40"
-                  r="34"
+                  cx="50"
+                  cy="50"
+                  r="42"
                   fill="none"
-                  stroke="#F5F5F5"
-                  strokeWidth="6"
+                  stroke="url(#solidArcGrad)"
+                  strokeWidth="7"
                   strokeLinecap="round"
-                  strokeDasharray={`${2 * Math.PI * 34}`}
-                  strokeDashoffset={`${2 * Math.PI * 34 * (1 - overallReadiness / 100)}`}
+                  strokeDasharray={`${2 * Math.PI * 42}`}
+                  strokeDashoffset={`${2 * Math.PI * 42 * (1 - overallReadiness / 100)}`}
+                  className="transition-all duration-700"
+                />
+
+                {/* GHOST ARC: Simulated What-If Projection */}
+                <circle
+                  cx="50"
+                  cy="50"
+                  r="42"
+                  fill="none"
+                  stroke="url(#ghostArcGrad)"
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                  strokeDasharray="4 4"
+                  strokeDashoffset={`${2 * Math.PI * 42 * (1 - whatIfSimulation.shortlistProbability / 100)}`}
+                  className="transition-all duration-500 opacity-80"
                 />
               </svg>
-              <div className="absolute text-center">
-                <span className="text-2xl font-black text-[#F5F5F5] tabular-nums">{overallReadiness}%</span>
+
+              <div className="absolute flex flex-col items-center justify-center">
+                <AnimatedCounter
+                  value={whatIfSimulation.shortlistProbability}
+                  suffix="%"
+                  className="text-3xl font-black text-white font-mono tracking-tight"
+                />
+                <span className="text-[10px] font-mono uppercase text-zinc-400">P(Shortlist)</span>
               </div>
             </div>
 
+            {/* Delta Projection Badge */}
+            {whatIfSimulation.shortlistProbability !== overallReadiness && (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.9 }}
+                animate={{ opacity: 1, scale: 1 }}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-bold"
+              >
+                {whatIfSimulation.shortlistProbability > overallReadiness ? (
+                  <span className="text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 rounded-full shadow-[0_0_12px_rgba(52,211,153,0.3)]">
+                    +{(whatIfSimulation.shortlistProbability - overallReadiness).toFixed(1)}% PROJECTED LEVERAGE
+                  </span>
+                ) : (
+                  <span className="text-amber-300 bg-amber-500/15 border border-amber-500/30 px-2.5 py-0.5 rounded-full">
+                    {(whatIfSimulation.shortlistProbability - overallReadiness).toFixed(1)}% PROJECTED
+                  </span>
+                )}
+              </motion.div>
+            )}
+
             <div>
-              <h2 className="text-base font-bold text-[#F5F5F5]">Interview Readiness</h2>
-              <p style={{ textAlign: "center", fontSize: "13px", color: "#A1A1AA", marginTop: "4px" }}>
-                Complete milestones below to improve your score. Each completed task adds to your readiness.
+              <h2 className="text-lg font-bold text-white tracking-tight">Placement Readiness Index</h2>
+              <p className="text-xs text-zinc-400 max-w-md mx-auto mt-1 leading-relaxed">
+                Dual-arc calibrated telemetry: Solid arc represents your verified baseline, while the ghost arc reflects real-time what-if simulations below.
               </p>
             </div>
 
-            <div className="flex items-center gap-3 text-xs text-[#A1A1AA] font-medium pt-1 flex-wrap justify-center tabular-nums">
-              <span className="text-[#F5F5F5] font-semibold">{completed} of {total} completed ({overallPct}%)</span>
-              <span className="text-[#3F3F46]">•</span>
-              <span>7-day streak 🔥</span>
+            <div className="flex items-center gap-3 text-xs text-zinc-400 font-medium pt-1 flex-wrap justify-center font-mono tabular-nums">
+              <span className="text-zinc-200 font-semibold">{completed} of {total} completed ({overallPct}%)</span>
+              <span className="text-zinc-600">•</span>
+              <span className="inline-flex items-center gap-1 text-amber-400">
+                <Flame className="w-3.5 h-3.5" />
+                7-day streak
+              </span>
+            </div>
+          </div>
+
+          {/* ─── WHAT-IF READINESS SIMULATOR BENTO CARD ─── */}
+          <div className="p-6 rounded-2xl codeai-bento-card codeai-shimmer-top relative overflow-hidden space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-[10px] font-mono uppercase tracking-[0.18em] text-indigo-400 mb-2">
+                  <Sparkles className="w-3 h-3 text-indigo-400" />
+                  WHAT-IF READINESS SIMULATOR
+                </div>
+                <h3 className="text-base font-bold text-zinc-100 tracking-tight">
+                  Probabilistic Shortlist Simulation &amp; SHAP Leverage
+                </h3>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  Adjust tactical targets in real time (60 FPS) to evaluate simulated placement shortlist probability P(shortlist).
+                </p>
+              </div>
+
+              <div className="flex items-center gap-3 p-3 rounded-xl bg-zinc-950/80 border border-white/[0.08] shrink-0">
+                <div className="text-right">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">P(Shortlist)</div>
+                  <div className="text-2xl font-black font-mono tracking-tight text-white tabular-nums">
+                    {whatIfSimulation.shortlistProbability}%
+                  </div>
+                </div>
+                <div className="h-8 w-px bg-white/[0.08]" />
+                <span
+                  className={clsx(
+                    "px-2.5 py-1 rounded-full text-[11px] font-semibold border font-mono uppercase tracking-wider",
+                    whatIfSimulation.calibratedTier === "High Likelihood"
+                      ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/25"
+                      : whatIfSimulation.calibratedTier === "Competitive Contender"
+                      ? "bg-indigo-500/10 text-indigo-400 border-indigo-500/25"
+                      : "bg-amber-500/10 text-amber-400 border-amber-500/25"
+                  )}
+                >
+                  {whatIfSimulation.calibratedTier}
+                </span>
+              </div>
+            </div>
+
+            {/* 4 Interactive Range Sliders */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
+              <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06] space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-mono text-[11px] text-zinc-300 uppercase tracking-wider flex items-center gap-1.5">
+                    <Code2 className="w-3.5 h-3.5 text-indigo-400" />
+                    Medium/Hard DSA
+                  </span>
+                  <span className="font-mono text-xs font-bold text-white tabular-nums">+{overrideDsa} Solved</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={15}
+                  step={1}
+                  value={overrideDsa}
+                  onChange={(e) => setOverrideDsa(Number(e.target.value))}
+                  className="w-full h-1.5 rounded-full appearance-none bg-zinc-800 accent-indigo-500 cursor-pointer"
+                />
+                <div className="flex justify-between text-[9px] font-mono text-zinc-500">
+                  <span>0</span>
+                  <span>+8</span>
+                  <span>+15 Solved</span>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06] space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-mono text-[11px] text-zinc-300 uppercase tracking-wider flex items-center gap-1.5">
+                    <Target className="w-3.5 h-3.5 text-violet-400" />
+                    Resolve Bluff Risks
+                  </span>
+                  <span className="font-mono text-xs font-bold text-white tabular-nums">{overrideBluffs} Cleared</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={5}
+                  step={1}
+                  value={overrideBluffs}
+                  onChange={(e) => setOverrideBluffs(Number(e.target.value))}
+                  className="w-full h-1.5 rounded-full appearance-none bg-zinc-800 accent-violet-500 cursor-pointer"
+                />
+                <div className="flex justify-between text-[9px] font-mono text-zinc-500">
+                  <span>0</span>
+                  <span>2</span>
+                  <span>5 Cleared</span>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06] space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-mono text-[11px] text-zinc-300 uppercase tracking-wider flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5 text-emerald-400" />
+                    ATS Metrics Ratio
+                  </span>
+                  <span className="font-mono text-xs font-bold text-white tabular-nums">{overrideAtsImpact}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={30}
+                  max={100}
+                  step={5}
+                  value={overrideAtsImpact}
+                  onChange={(e) => setOverrideAtsImpact(Number(e.target.value))}
+                  className="w-full h-1.5 rounded-full appearance-none bg-zinc-800 accent-emerald-500 cursor-pointer"
+                />
+                <div className="flex justify-between text-[9px] font-mono text-zinc-500">
+                  <span>30%</span>
+                  <span>65%</span>
+                  <span>100%</span>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06] space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-mono text-[11px] text-zinc-300 uppercase tracking-wider flex items-center gap-1.5">
+                    <TrendingUp className="w-3.5 h-3.5 text-amber-400" />
+                    Mock Delivery Conf
+                  </span>
+                  <span className="font-mono text-xs font-bold text-white tabular-nums">{overrideMockConf}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={40}
+                  max={100}
+                  step={5}
+                  value={overrideMockConf}
+                  onChange={(e) => setOverrideMockConf(Number(e.target.value))}
+                  className="w-full h-1.5 rounded-full appearance-none bg-zinc-800 accent-amber-500 cursor-pointer"
+                />
+                <div className="flex justify-between text-[9px] font-mono text-zinc-500">
+                  <span>40%</span>
+                  <span>70%</span>
+                  <span>100%</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Top 3 SHAP Marginal Leverage Attributions */}
+            <div className="space-y-2.5 pt-2 border-t border-white/[0.06]">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-400">
+                  TOP SHAP MARGINAL FEATURE ATTRIBUTIONS (COUNTERFACTUAL DELTA)
+                </span>
+                <span className="font-mono text-[10px] text-zinc-500">Δ Impact on P(Shortlist)</span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {whatIfSimulation.attributions.slice(0, 3).map((attr) => (
+                  <motion.div
+                    key={attr.featureKey}
+                    layout
+                    transition={{ type: "spring", stiffness: 350, damping: 25 }}
+                    className="p-3 rounded-xl bg-white/[0.02] border border-white/[0.06] space-y-2"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-zinc-200">{attr.label}</span>
+                      <span
+                        className={clsx(
+                          "font-mono text-xs font-bold tabular-nums px-1.5 py-0.5 rounded",
+                          attr.marginalImpactPct >= 0
+                            ? "bg-emerald-500/10 text-emerald-400"
+                            : "bg-rose-500/10 text-rose-400"
+                        )}
+                      >
+                        {attr.marginalImpactPct >= 0 ? `+${attr.marginalImpactPct}%` : `${attr.marginalImpactPct}%`}
+                      </span>
+                    </div>
+
+                    <div className="w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+                      <div
+                        className={clsx(
+                          "h-full rounded-full transition-all duration-300",
+                          attr.marginalImpactPct >= 0 ? "bg-emerald-500" : "bg-rose-500"
+                        )}
+                        style={{ width: `${Math.min(100, Math.max(10, Math.abs(attr.marginalImpactPct) * 5))}%` }}
+                      />
+                    </div>
+
+                    <p className="text-[11px] text-zinc-400 line-clamp-2 leading-relaxed">
+                      {attr.actionableRecommendation}
+                    </p>
+                  </motion.div>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -710,7 +1005,7 @@ export default function ReadinessPage() {
                     You&apos;ve completed everything on your plan!
                   </p>
                   <p className="text-xs text-[#A1A1AA]">
-                    Click &ldquo;✨ Refresh My Plan&rdquo; to get new recommendations.
+                    Click &ldquo;Refresh My Plan&rdquo; to get new recommendations.
                   </p>
                 </div>
               ) : (
@@ -932,7 +1227,7 @@ export default function ReadinessPage() {
                             className="w-full py-2 px-3 rounded-lg bg-emerald-500/12 text-emerald-300 border border-emerald-500/25 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-not-allowed"
                           >
                             <Check className="w-3.5 h-3.5" />
-                            <span>Added to Plan ✓</span>
+                            <span>Added to Plan</span>
                           </button>
                         ) : (
                           <button
@@ -955,6 +1250,11 @@ export default function ReadinessPage() {
                 })}
               </div>
             )}
+          </div>
+
+          {/* ─── SECTION 5.5: AUTONOMOUS ADAPTIVE STUDY PLAN ─── */}
+          <div className="pt-6 border-t border-[#1D1D1D]">
+            <AdaptiveStudyPlanPanel userId={digitalTwin?.userId || "guest-demo-user"} />
           </div>
 
           {/* ─── SECTION 6: DOMAIN BREAKDOWN ─── */}

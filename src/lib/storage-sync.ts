@@ -61,6 +61,82 @@ export function dispatchCopilotUpdate(source: string): void {
   }, 0);
 }
 
+// ─── Reactive Agent Trigger Dispatcher ───────────────────────────────────────
+
+const recentEventTriggers = new Map<string, number>();
+
+export type ReactiveCopilotEvent =
+  | { type: "INTERVIEW_BLUFF_DETECTED"; skillName: string; claimedLevel: string; score: number }
+  | { type: "JOB_MOVED_TO_INTERVIEW"; company: string; role: string; jobId?: string }
+  | { type: "BIOMETRIC_GAZE_ALERT"; lowEyeContactSessions: number; avgEyeScore: number }
+  | { type: "NEW_RESUME_UPLOADED"; fileName: string; atsScore?: number };
+
+export async function dispatchReactiveAgentTrigger(event: ReactiveCopilotEvent): Promise<void> {
+  if (!isBrowser()) return;
+
+  const dedupKey = `${event.type}:${JSON.stringify(event)}`;
+  const now = Date.now();
+  const lastTime = recentEventTriggers.get(dedupKey) || 0;
+  if (now - lastTime < 1500) {
+    return;
+  }
+  recentEventTriggers.set(dedupKey, now);
+
+  window.dispatchEvent(new CustomEvent("copilot-agent-event", { detail: event }));
+
+  try {
+    let payload: Record<string, unknown> = {};
+
+    switch (event.type) {
+      case "JOB_MOVED_TO_INTERVIEW":
+        payload = {
+          triggerType: "KANBAN_MOVED_TO_INTERVIEW",
+          entityId: event.jobId || `job-${event.company.toLowerCase()}`,
+          metadata: { company: event.company, role: event.role, jobId: event.jobId },
+          goalPrompt: `Synthesize comprehensive company prep pack for ${event.company} (${event.role})`,
+        };
+        break;
+
+      case "INTERVIEW_BLUFF_DETECTED":
+        payload = {
+          triggerType: "MOCK_INTERVIEW_COMPLETED",
+          entityId: `skill-${event.skillName.toLowerCase()}`,
+          metadata: { skillName: event.skillName, claimedLevel: event.claimedLevel, score: event.score },
+          goalPrompt: `Remediate bluff risk for ${event.skillName}: draft resume softening diff and 5-min drill`,
+        };
+        break;
+
+      case "BIOMETRIC_GAZE_ALERT":
+        payload = {
+          triggerType: "PORTFOLIO_OPTIMIZATION_REQUESTED",
+          entityId: "biometric-calibration",
+          metadata: { avgEyeScore: event.avgEyeScore, sessionsCount: event.lowEyeContactSessions },
+          goalPrompt: `Queue camera and posture calibration drill for ${event.avgEyeScore}% eye contact`,
+        };
+        break;
+
+      case "NEW_RESUME_UPLOADED":
+        payload = {
+          triggerType: "RESUME_UPLOADED_BOOTSTRAP",
+          entityId: event.fileName,
+          metadata: { fileName: event.fileName, atsScore: event.atsScore },
+          goalPrompt: `Re-score job market matches against newly parsed resume ${event.fileName}`,
+        };
+        break;
+    }
+
+    await fetch("/api/agent/execute", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+    dispatchCopilotUpdate("agent_action_queued");
+  } catch (err) {
+    console.warn("[storage-sync] Failed to dispatch reactive agent trigger:", err);
+  }
+}
+
 // ─── Real Resume Storage (Step 1 & 2) ────────────────────────────────────────
 
 export function getStoredRealResume(): RealParsedResume | null {

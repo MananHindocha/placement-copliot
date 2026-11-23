@@ -545,7 +545,7 @@ export default function JobImportModal({
                     {/* Salary when available */}
                     {job.salary && job.salary !== "Competitive" ? (
                       <span className="text-[#10B981] font-semibold flex items-center gap-1">
-                        <span>💰 {job.salary}</span>
+                        <span> {job.salary}</span>
                       </span>
                     ) : (
                       <span className="text-[#71717A]">

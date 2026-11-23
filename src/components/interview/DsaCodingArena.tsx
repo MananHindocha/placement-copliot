@@ -398,7 +398,7 @@ export default function DsaCodingArena({ backHref = "/interview" }: DsaCodingAre
                   <div className="flex items-center gap-2">
                     <Mic className="w-4 h-4 text-[#10B981]" />
                     <span className="text-xs font-bold text-[#F5F5F5]">
-                      🎙️ Explain Approach Out Loud
+                      ️ Explain Approach Out Loud
                     </span>
                     <span className="text-[10px] text-[#71717A]">
                       (Evaluated by Bar-Raiser)
@@ -937,7 +937,7 @@ export default function DsaCodingArena({ backHref = "/interview" }: DsaCodingAre
                               >
                                 <div className="flex items-center justify-between font-bold">
                                   <span>Test Case {i + 1}</span>
-                                  <span>{tr.passed ? "✓ Passed" : "✕ Failed"}</span>
+                                  <span>{tr.passed ? " Passed" : " Failed"}</span>
                                 </div>
                                 <div className="text-[11px] text-[#71717A]">
                                   Input: <span className="text-[#F5F5F5]">{tr.input}</span>
@@ -1005,7 +1005,7 @@ export default function DsaCodingArena({ backHref = "/interview" }: DsaCodingAre
                                 </span>
                               </div>
                               <span className="text-[10px] text-[#10B981] block font-medium">
-                                {runCodeResult.codeReview.complexityMatch ? "✓ Matches optimal bound" : "⚠️ Suboptimal time complexity"}
+                                {runCodeResult.codeReview.complexityMatch ? " Matches optimal bound" : "️ Suboptimal time complexity"}
                               </span>
                             </div>
 

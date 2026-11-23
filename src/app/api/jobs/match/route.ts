@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { computeSparseCosineSimilarity } from "@/lib/ml/semantic-matcher";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -65,6 +66,8 @@ export interface EnrichedMatchResult {
    *  "heuristic" – explanation produced by the deterministic fallback algorithm
    */
   scoreSource: "gemini" | "heuristic";
+  /** Dense/sparse vector cosine similarity between candidate profile and JD text [0, 1] */
+  semanticCosine?: number;
 }
 
 // ─── Skill synonym map ────────────────────────────────────────────────────────
@@ -356,6 +359,10 @@ function scoreHeuristic(
   // ── Top strengths ─────────────────────────────────────────────────────────
   const strengths = matchedSkills.slice(0, 4);
 
+  // Compute dense/sparse semantic cosine similarity
+  const userProfileText = `${userTargetRole} ${userSkills.join(" ")}`;
+  const semanticCosine = computeSparseCosineSimilarity(userProfileText, jdText);
+
   return {
     jobId:                job.jobId,
     matchScore,
@@ -373,6 +380,7 @@ function scoreHeuristic(
     strengths,
     unknownRequirements,
     scoreSource: "heuristic",
+    semanticCosine,
   };
 }
 

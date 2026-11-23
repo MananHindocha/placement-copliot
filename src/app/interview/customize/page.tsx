@@ -305,7 +305,7 @@ export default function CustomizePage() {
             <div>
               {detectedResume ? (
                 <p className="font-semibold text-[#10B981]">
-                  ✓ Loaded Resume: <span className="text-[#F5F5F5] font-mono">{detectedResume.fileName}</span>
+                   Loaded Resume: <span className="text-[#F5F5F5] font-mono">{detectedResume.fileName}</span>
                   <span className="text-[#10B981]/80 font-normal ml-1.5">
                     ({detectedResume.projects.length} Projects, {detectedResume.skills.length} Skills detected)
                   </span>
@@ -421,7 +421,7 @@ export default function CustomizePage() {
                       : "bg-[#0A0A0A] border-[#1D1D1D] text-[#71717A] hover:text-[#F5F5F5]"
                   )}
                 >
-                  {selected ? "✓ " : "+ "}{area.label}
+                  {selected ? " " : "+ "}{area.label}
                 </button>
               );
             })}
@@ -453,7 +453,7 @@ export default function CustomizePage() {
                 }}
                 className="px-2.5 py-1 rounded-lg bg-[#121212] hover:bg-[#1A1A1A] border border-[#292929] text-xs text-[#A1A1AA] hover:text-[#F5F5F5] font-medium transition-colors cursor-pointer"
               >
-                🏢 {preset.name}
+                 {preset.name}
               </button>
             ))}
           </div>
@@ -487,7 +487,7 @@ export default function CustomizePage() {
               onClick={() => setLiveAgentActive(true)}
               className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold shadow-lg transition cursor-pointer"
             >
-              🎙️ Start Live Agent Interview (Multi-Turn) →
+              ️ Start Live Agent Interview (Multi-Turn) →
             </button>
 
             <Button
@@ -509,7 +509,7 @@ export default function CustomizePage() {
               disabled={isGeneratingCustom || (!customJdText.trim() && !customRole)}
               className="text-xs px-4 py-2"
             >
-              {isGeneratingCustom ? "Synthesizing Profile & Generating..." : "⚡ Generate Tailored Questions (12)"}
+              {isGeneratingCustom ? "Synthesizing Profile & Generating..." : " Generate Tailored Questions (12)"}
             </Button>
           </div>
         </div>

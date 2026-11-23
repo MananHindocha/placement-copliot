@@ -262,7 +262,7 @@ export default function ResumeGrillWorkspace({ roleMeta }: ResumeGrillWorkspaceP
                   }}
                   className="px-2 py-0.5 rounded-lg bg-[#121212] hover:bg-[#1A1A1A] border border-[#292929] text-[11px] text-[#A1A1AA] hover:text-[#F5F5F5] font-mono transition-colors cursor-pointer"
                 >
-                  📦 {demo.name}
+                   {demo.name}
                 </button>
               ))}
             </div>
@@ -291,7 +291,7 @@ export default function ResumeGrillWorkspace({ roleMeta }: ResumeGrillWorkspaceP
 
         <div className="flex items-center justify-between flex-wrap gap-2">
           <span className="text-[11px] text-[#71717A]">
-            ⚡ Deep-scans source files, README.md, package manifest, and git commits before unlocking your {roleMeta.title} grill.
+             Deep-scans source files, README.md, package manifest, and git commits before unlocking your {roleMeta.title} grill.
           </span>
           <Button
             variant="primary"

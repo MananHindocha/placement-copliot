@@ -500,7 +500,7 @@ export default function SkillMicroProbeModal({
 
               <div>
                 <h4 className="text-base font-bold text-[#F5F5F5]">
-                  {isPassed ? "🎉 Great job! Skill Verified" : "Review Recommended"}
+                  {isPassed ? " Great job! Skill Verified" : "Review Recommended"}
                 </h4>
                 <p className="text-xs text-[#A1A1AA] mt-1 max-w-md mx-auto">
                   {isPassed

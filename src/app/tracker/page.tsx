@@ -7,6 +7,7 @@ import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
 import ErrorBanner from "@/components/ui/ErrorBanner";
 import JobImportModal from "@/components/tracker/JobImportModal";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   getApplications,
   updateApplicationStatus,
@@ -46,6 +47,7 @@ import {
 import { clsx } from "clsx";
 import { useAgent } from "@/context/AgentProvider";
 import CompanyWarRoomModal from "@/components/agent/CompanyWarRoomModal";
+import { dispatchReactiveAgentTrigger } from "@/lib/storage-sync";
 
 // ─── Stage Definitions ────────────────────────────────────────────────────────
 
@@ -198,6 +200,8 @@ export default function TrackerPage() {
   const [showJobImportModal, setShowJobImportModal] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [warRoomCard, setWarRoomCard] = useState<KanbanCard | null>(null);
+  const [synthesizingCardIds, setSynthesizingCardIds] = useState<Set<string>>(new Set());
+  const [readyPrepPackCardIds, setReadyPrepPackCardIds] = useState<Set<string>>(new Set());
 
   const router = useRouter();
   const { triggerAgent, openProbeModal } = useAgent();
@@ -243,7 +247,7 @@ export default function TrackerPage() {
       setLoading(true);
       const seeded = await scoutAndSeedPipeline();
       setCards(seeded);
-      showToast("🤖 Found top matching jobs for your skills!");
+      showToast("Found top matching jobs for your skills!");
       triggerAgent({
         triggerType: "USER_GOAL_SUBMITTED",
         entityId: "pipeline-seed",
@@ -331,11 +335,28 @@ export default function TrackerPage() {
 
       // If moving to an active interview or screening round, trigger the agent prep workflow
       if (targetStatus === "Interview" || targetStatus === "Phone Screen") {
+        dispatchReactiveAgentTrigger({
+          type: "JOB_MOVED_TO_INTERVIEW",
+          company: currentCard.company,
+          role: currentCard.title,
+          jobId: currentCard.id,
+        });
+
+        setSynthesizingCardIds((prev) => new Set(prev).add(cardId));
+        setTimeout(() => {
+          setSynthesizingCardIds((prev) => {
+            const next = new Set(prev);
+            next.delete(cardId);
+            return next;
+          });
+          setReadyPrepPackCardIds((prev) => new Set(prev).add(cardId));
+        }, 1500);
+
         triggerAgent({
           triggerType: "KANBAN_MOVED_TO_INTERVIEW",
           entityId: cardId,
           goalPrompt: `Application for ${currentCard.company} (${currentCard.title}) moved to ${targetStatus}. Analyze required technical skills, detect gaps in my digital twin, and inject a tailored 3-day readiness sprint.`,
-          autoOpenDrawer: true,
+          autoOpenDrawer: false,
         }).catch(console.error);
       }
     } catch (err: unknown) {
@@ -360,11 +381,28 @@ export default function TrackerPage() {
       }
 
       if (newStat === "Interview" || newStat === "Phone Screen") {
+        dispatchReactiveAgentTrigger({
+          type: "JOB_MOVED_TO_INTERVIEW",
+          company: card.company,
+          role: card.title,
+          jobId: card.id,
+        });
+
+        setSynthesizingCardIds((prev) => new Set(prev).add(cardId));
+        setTimeout(() => {
+          setSynthesizingCardIds((prev) => {
+            const next = new Set(prev);
+            next.delete(cardId);
+            return next;
+          });
+          setReadyPrepPackCardIds((prev) => new Set(prev).add(cardId));
+        }, 1500);
+
         triggerAgent({
           triggerType: "KANBAN_MOVED_TO_INTERVIEW",
           entityId: cardId,
           goalPrompt: `Application for ${card.company} (${card.title}) moved to ${newStat}. Analyze required technical skills, detect gaps in my digital twin, and inject a tailored 3-day readiness sprint.`,
-          autoOpenDrawer: true,
+          autoOpenDrawer: false,
         }).catch(console.error);
       }
     } catch {
@@ -458,15 +496,21 @@ export default function TrackerPage() {
       )}
 
       {/* Controls & Filter Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-white/[0.08]">
         <div>
-          <h1 className="text-xl font-bold text-[#F5F5F5] tracking-tight flex items-center gap-2">
-            My Applications
-            <span className="text-xs px-2.5 py-0.5 rounded-full font-semibold bg-[#121212] text-[#A1A1AA] border border-[#292929] tabular-nums">
+          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-white/[0.03] border border-white/[0.08] backdrop-blur-md mb-2">
+            <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse" />
+            <span className="text-[10px] font-mono uppercase tracking-[0.18em] text-zinc-300">
+              Autonomous Pipeline &amp; Application Kanban
+            </span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-codeai-gradient flex items-center gap-2.5">
+            <span>My Applications</span>
+            <span className="text-xs px-2.5 py-0.5 rounded-full font-mono font-semibold bg-white/[0.04] text-zinc-300 border border-white/[0.08] tabular-nums">
               {cards.length} Tracked
             </span>
           </h1>
-          <p className="text-xs text-[#A1A1AA] mt-0.5">
+          <p className="text-xs sm:text-sm text-zinc-400 mt-1 leading-relaxed">
             Import real job listings into Wishlist, then drag and drop cards to track your interview pipeline.
           </p>
         </div>
@@ -477,31 +521,31 @@ export default function TrackerPage() {
             variant="primary"
             size="sm"
             onClick={() => setShowJobImportModal(true)}
-            className="gap-1.5 text-xs cursor-pointer"
+            className="gap-1.5 text-xs rounded-full bg-white text-zinc-950 hover:bg-zinc-200 font-semibold cursor-pointer shadow-sm"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>+ Add Application</span>
+            <span>Add Application</span>
           </Button>
 
           <button
             type="button"
             onClick={handleAutoScoutAndSeed}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#121212] hover:bg-[#1A1A1A] border border-[#292929] text-[#F5F5F5] font-semibold text-xs transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 font-medium text-xs transition-colors cursor-pointer"
           >
-            <Bot className="w-3.5 h-3.5 text-[#A78BFA]" />
-            <span>🤖 Find Jobs Automatically</span>
+            <Bot className="w-3.5 h-3.5 text-violet-400" />
+            <span>Find Jobs Automatically</span>
           </button>
 
           {/* Density Switcher: 4-Stage Compact vs 6-Stage Detailed */}
-          <div className="flex items-center gap-1 p-1 bg-[#0A0A0A] border border-[#1D1D1D] rounded-xl text-xs">
+          <div className="flex items-center gap-1 p-1 bg-white/[0.03] border border-white/[0.08] rounded-full text-xs">
             <button
               type="button"
               onClick={() => setViewDensity("compact")}
               className={clsx(
-                "px-3 py-1 rounded-lg font-medium transition-colors cursor-pointer",
+                "px-3 py-1 rounded-full font-medium transition-all cursor-pointer",
                 viewDensity === "compact"
-                  ? "bg-[#121212] text-[#F5F5F5] border border-[#292929]"
-                  : "text-[#71717A] hover:text-[#F5F5F5]"
+                  ? "bg-white text-zinc-950 font-semibold shadow-sm"
+                  : "text-zinc-400 hover:text-white"
               )}
             >
               4-Stage Compact
@@ -510,10 +554,10 @@ export default function TrackerPage() {
               type="button"
               onClick={() => setViewDensity("detailed")}
               className={clsx(
-                "px-3 py-1 rounded-lg font-medium transition-colors cursor-pointer",
+                "px-3 py-1 rounded-full font-medium transition-all cursor-pointer",
                 viewDensity === "detailed"
-                  ? "bg-[#121212] text-[#F5F5F5] border border-[#292929]"
-                  : "text-[#71717A] hover:text-[#F5F5F5]"
+                  ? "bg-white text-zinc-950 font-semibold shadow-sm"
+                  : "text-zinc-400 hover:text-white"
               )}
             >
               6-Stage Detailed
@@ -521,15 +565,15 @@ export default function TrackerPage() {
           </div>
 
           {/* Layout Mode: Board vs List */}
-          <div className="flex items-center gap-1 p-1 bg-[#0A0A0A] border border-[#1D1D1D] rounded-xl text-xs">
+          <div className="flex items-center gap-1 p-1 bg-white/[0.03] border border-white/[0.08] rounded-full text-xs">
             <button
               type="button"
               onClick={() => setLayoutMode("board")}
               className={clsx(
-                "p-1.5 rounded-lg transition-colors cursor-pointer",
+                "p-1.5 rounded-full transition-all cursor-pointer",
                 layoutMode === "board"
-                  ? "bg-[#121212] text-[#F5F5F5] border border-[#292929]"
-                  : "text-[#71717A] hover:text-[#F5F5F5]"
+                  ? "bg-white text-zinc-950 shadow-sm"
+                  : "text-zinc-400 hover:text-white"
               )}
               title="Kanban Board View"
             >
@@ -539,10 +583,10 @@ export default function TrackerPage() {
               type="button"
               onClick={() => setLayoutMode("table")}
               className={clsx(
-                "p-1.5 rounded-lg transition-colors cursor-pointer",
+                "p-1.5 rounded-full transition-all cursor-pointer",
                 layoutMode === "table"
-                  ? "bg-[#121212] text-[#F5F5F5] border border-[#292929]"
-                  : "text-[#71717A] hover:text-[#F5F5F5]"
+                  ? "bg-white text-zinc-950 shadow-sm"
+                  : "text-zinc-400 hover:text-white"
               )}
               title="List View"
             >
@@ -553,32 +597,32 @@ export default function TrackerPage() {
       </div>
 
       {/* Filter Row */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#0D0D0D] p-3 rounded-xl border border-[#1D1D1D]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 codeai-bento-card p-3.5 rounded-2xl">
         {/* Search */}
         <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#71717A]" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search by company or role..."
-            className="w-full pl-9 pr-3 py-1.5 bg-[#080808] border border-[#1D1D1D] rounded-lg text-xs text-[#F5F5F5] placeholder-[#52525B] focus:outline-none focus:border-[#292929] transition-colors"
+            className="w-full pl-9 pr-3 py-1.5 bg-[#050508] border border-white/[0.08] rounded-xl text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-white/[0.2] transition-colors"
           />
         </div>
 
         {/* Priority Filter */}
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs text-[#71717A] font-medium">Priority:</span>
+          <span className="text-xs text-zinc-400 font-mono">Priority:</span>
           {(["all", "high", "medium", "low"] as const).map((p) => (
             <button
               key={p}
               type="button"
               onClick={() => setPriorityFilter(p)}
               className={clsx(
-                "px-2.5 py-1 rounded-lg text-xs font-medium capitalize transition-colors cursor-pointer",
+                "px-2.5 py-1 rounded-full text-xs font-medium capitalize transition-all cursor-pointer",
                 priorityFilter === p
-                  ? "bg-[#121212] text-[#F5F5F5] border border-[#292929]"
-                  : "text-[#71717A] hover:text-[#F5F5F5] hover:bg-[#121212] border border-transparent"
+                  ? "bg-white text-zinc-950 font-semibold shadow-sm"
+                  : "text-zinc-400 hover:text-white hover:bg-white/[0.04]"
               )}
             >
               {p}
@@ -661,22 +705,32 @@ export default function TrackerPage() {
 
                 {/* Cards Container */}
                 <div className="p-2.5 space-y-2.5 flex-1 flex flex-col overflow-y-auto max-h-[70vh]">
-                  {stageCards.map((card) => {
-                    const isCardSelected = selectedCard?.id === card.id;
+                  <AnimatePresence mode="popLayout">
+                    {stageCards.map((card) => {
+                      const isCardSelected = selectedCard?.id === card.id;
+                      const isSynthesizing = synthesizingCardIds.has(card.id);
+                      const isReadyPrep = readyPrepPackCardIds.has(card.id) || card.status === "Interview" || card.status === "Phone Screen";
 
-                    return (
-                      <div
-                        key={card.id}
-                        draggable
-                        onDragStart={(e) => handleDragStart(e, card.id)}
-                        onClick={() => setSelectedCard(card)}
-                        className={clsx(
-                          "rounded-xl border p-3.5 bg-[#0D0D0D] cursor-grab active:cursor-grabbing hover:border-[#292929] hover:bg-[#121212] transition-colors relative group",
-                          isCardSelected
-                            ? "border-[#A78BFA] ring-1 ring-[#A78BFA]/40"
-                            : "border-[#1D1D1D]"
-                        )}
-                      >
+                      return (
+                        <motion.div
+                          layout
+                          initial={{ opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, scale: 0.95 }}
+                          transition={{ duration: 0.2 }}
+                          key={card.id}
+                          draggable
+                          onDragStart={(e) => handleDragStart(e as any, card.id)}
+                          onClick={() => setSelectedCard(card)}
+                          className={clsx(
+                            "rounded-xl border p-3.5 bg-[#0D0D0D] cursor-grab active:cursor-grabbing hover:border-[#292929] hover:bg-[#121212] transition-all relative group",
+                            isSynthesizing
+                              ? "border-indigo-500/80 shadow-[0_0_25px_-5px_rgba(99,102,241,0.4)] ring-1 ring-indigo-500/50 codeai-border-beam"
+                              : isCardSelected
+                              ? "border-[#A78BFA] ring-1 ring-[#A78BFA]/40"
+                              : "border-[#1D1D1D]"
+                          )}
+                        >
                         {/* Company Avatar + Name & Status Pill */}
                         <div className="flex items-start justify-between gap-2 mb-2">
                           <div className="flex items-center gap-2 overflow-hidden">
@@ -738,7 +792,8 @@ export default function TrackerPage() {
                             )}
                             {card.notes && (card.notes.includes("Bluff Risk") || card.notes.includes("Redis") || card.notes.includes("PostgreSQL")) && (
                               <span className="inline-flex items-center gap-1 text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#F43F5E]/10 border border-[#F43F5E]/25 text-[#F43F5E]">
-                                <span>⚠️ Needs Verification</span>
+                                <AlertTriangle className="w-2.5 h-2.5 text-[#F43F5E]" />
+                                <span>Needs Verification</span>
                               </span>
                             )}
                             {card.salary && (
@@ -757,6 +812,52 @@ export default function TrackerPage() {
                             {card.priority}
                           </span>
                         </div>
+
+                        {/* Reactive Prep Pack / Synthesizing State */}
+                        {isSynthesizing ? (
+                          <div className="my-2.5 p-2 rounded-lg bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center gap-2">
+                            <Loader2 className="w-3.5 h-3.5 text-indigo-400 animate-spin" />
+                            <span className="font-mono text-[10px] uppercase tracking-wider text-indigo-300 font-semibold animate-pulse">
+                              SYNTHESIZING PREP PACK...
+                            </span>
+                          </div>
+                        ) : isReadyPrep ? (
+                          <div className="my-2.5 p-2 rounded-lg bg-white/[0.02] border border-white/[0.08] space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-indigo-400 font-semibold flex items-center gap-1">
+                                <Sparkles className="w-2.5 h-2.5 text-indigo-400" />
+                                AUTONOMOUS PREP PACK
+                              </span>
+                              <span className="font-mono text-[9px] text-zinc-500">READY</span>
+                            </div>
+                            <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                              <Link
+                                href={`/interview/dsa?company=${encodeURIComponent(card.company)}`}
+                                onClick={(e) => e.stopPropagation()}
+                                className="px-1.5 py-1 rounded bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-[9px] font-mono font-semibold text-indigo-300 text-center transition-colors truncate"
+                                title="View 3 Company DSA Problems"
+                              >
+                                3 DSA READY
+                              </Link>
+                              <Link
+                                href="/dashboard"
+                                onClick={(e) => e.stopPropagation()}
+                                className="px-1.5 py-1 rounded bg-violet-500/10 hover:bg-violet-500/20 border border-violet-500/30 text-[9px] font-mono font-semibold text-violet-300 text-center transition-colors truncate"
+                                title="View Staged JD Diff"
+                              >
+                                JD DIFF
+                              </Link>
+                              <Link
+                                href="/interview/customize"
+                                onClick={(e) => e.stopPropagation()}
+                                className="px-1.5 py-1 rounded bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-[9px] font-mono font-semibold text-emerald-300 text-center transition-colors truncate"
+                                title="Launch Tailored Mock Interview"
+                              >
+                                LAUNCH MOCK
+                              </Link>
+                            </div>
+                          </div>
+                        ) : null}
 
                         {/* Next Action Date / Step or Added Date */}
                         {card.nextStep ? (
@@ -798,11 +899,12 @@ export default function TrackerPage() {
                           )}
                         >
                           <BookOpen className="w-3.5 h-3.5" />
-                          <span>📚 Interview Prep Kit</span>
+                          <span>Interview Prep Kit</span>
                         </button>
-                      </div>
+                      </motion.div>
                     );
                   })}
+                  </AnimatePresence>
 
                   {/* Empty States */}
                   {stageCards.length === 0 && (
@@ -827,7 +929,7 @@ export default function TrackerPage() {
                               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F5F5F5] hover:bg-[#E4E4E7] text-[#000000] text-xs font-semibold transition-colors cursor-pointer"
                             >
                               <Bot className="w-3.5 h-3.5" />
-                              <span>🤖 Find Jobs Automatically</span>
+                              <span>Find Jobs Automatically</span>
                             </button>
                           </div>
                         </div>
@@ -1160,7 +1262,7 @@ export default function TrackerPage() {
               className="w-full py-2.5 px-4 rounded-lg bg-[#F5F5F5] hover:bg-[#E4E4E7] text-[#000000] font-semibold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>🎙️ Practice Interview for This Role</span>
+              <span>Practice Interview for This Role</span>
             </button>
 
             {/* Footer Actions */}

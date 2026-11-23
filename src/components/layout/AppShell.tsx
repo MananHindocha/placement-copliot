@@ -21,6 +21,26 @@ function ShellFrame({ children }: { children: ReactNode }) {
   const isHomeRoute = segment === "dashboard";
   const { openDrawer, prepSummary } = usePrepDrawer();
 
+  // Dynamic Ambient Aura based on active workspace mode
+  useEffect(() => {
+    if (typeof document === "undefined" || !pathname) return;
+    let aura = "99, 102, 241"; // Default Indigo-Slate
+    if (pathname.startsWith("/interview/code-comprehension") || pathname.startsWith("/interview/dsa")) {
+      aura = "34, 211, 238"; // Surgical Cyan-Zinc
+    } else if (pathname.startsWith("/interview")) {
+      aura = "59, 130, 246"; // Tactical Cobalt
+    } else if (pathname.startsWith("/compete")) {
+      aura = "168, 85, 247"; // Electric Violet
+    } else if (pathname.startsWith("/readiness")) {
+      aura = "16, 185, 129"; // Emerald
+    } else if (pathname.startsWith("/resume")) {
+      aura = "139, 92, 246"; // Royal Violet
+    } else if (pathname.startsWith("/tracker")) {
+      aura = "245, 158, 11"; // Amber
+    }
+    document.documentElement.style.setProperty("--aura-rgb", aura);
+  }, [pathname]);
+
   useEffect(() => {
     if (!pathname || pathname === "/" || pathname.startsWith("/auth")) {
       return;
@@ -89,7 +109,11 @@ function ShellFrame({ children }: { children: ReactNode }) {
   }, [pathname, router]);
 
   return (
-    <div className="h-dvh w-full flex overflow-hidden bg-[#000000] text-[#F5F5F5] resume-print-ancestor">
+    <div className="relative h-dvh w-full flex overflow-hidden bg-[#040407] text-[#F5F5F5] resume-print-ancestor">
+      {/* Tactical Optical Overlays */}
+      <div className="noise-overlay" aria-hidden="true" />
+      <div className="viewport-ambient-aura" aria-hidden="true" />
+
       {/* Left Navigation Sidebar (fixed full viewport height) */}
       <Sidebar />
 

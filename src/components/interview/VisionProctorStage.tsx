@@ -7,7 +7,24 @@ import {
   HandLandmarker,
 } from "@mediapipe/tasks-vision";
 import { clsx } from "clsx";
-import { Camera } from "lucide-react";
+import { computeDeliveryConfidence, type FaceBlendshapesMap } from "@/lib/visual-telemetry";
+import {
+  Camera,
+  Eye,
+  AlertTriangle,
+  AlertCircle,
+  Sparkles,
+  Volume2,
+  Crosshair,
+  Bell,
+  BellOff,
+  Video,
+  VideoOff,
+  Sun,
+  UserCheck,
+  Hand,
+  X,
+} from "lucide-react";
 
 export interface CvTelemetrySnapshot {
   eyeContactScore: number;
@@ -135,6 +152,13 @@ export default function VisionProctorStage({
 
   const [eyeContactAlert, setEyeContactAlert] = useState<string | null>(null);
   const [handPostureAlert, setHandPostureAlert] = useState<string | null>(null);
+  const [deliveryConfidence, setDeliveryConfidence] = useState<number>(88);
+  const [confidenceTimeSeries, setConfidenceTimeSeries] = useState<number[]>(() =>
+    Array.from({ length: 30 }, () => 85)
+  );
+  const lastConfidenceSampleMsRef = useRef<number>(0);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -207,6 +231,13 @@ export default function VisionProctorStage({
     }
     if (videoRef.current) {
       videoRef.current.srcObject = null;
+    }
+    if (audioCtxRef.current) {
+      try {
+        audioCtxRef.current.close().catch(() => {});
+      } catch {}
+      audioCtxRef.current = null;
+      analyserRef.current = null;
     }
     const canvas = overlayCanvasRef.current;
     if (canvas) {
@@ -503,7 +534,7 @@ export default function VisionProctorStage({
                   : gazeDirection === "LOOKING_LEFT" || gazeDirection === "LOOKING_RIGHT"
                   ? "You are looking away to the side"
                   : "Eye contact lost";
-              nextEyeAlert = `🚨 EYE CONTACT ALERT (${directionText}): Please look directly into the camera lens!`;
+              nextEyeAlert = `EYE CONTACT ALERT (${directionText}): Please look directly into the camera lens!`;
               playSubtleAlertBeep();
             }
             rollingEyeContactRef.current = Math.max(0, rollingEyeContactRef.current - 0.55);
@@ -516,16 +547,57 @@ export default function VisionProctorStage({
           let nextHandPostureAlert: string | null = null;
           if (handStatus === "HAND_TOUCHING_FACE") {
             nextHandPostureAlert =
-              "🖐️ Hand Alert: Avoid resting your hand on your face or covering your mouth while speaking.";
+              "Hand Alert: Avoid resting your hand on your face or covering your mouth while speaking.";
           } else if (handStatus === "EXCESSIVE_FIDGETING") {
             nextHandPostureAlert =
-              "🖐️ Hand Alert: Rapid hand movements detected — keep hand gestures steady and deliberate.";
+              "Hand Alert: Rapid hand movements detected — keep hand gestures steady and deliberate.";
           } else if (postureStatus === "SLOUCHING_LOW") {
             nextHandPostureAlert =
-              "🧍 Posture Alert: You are slouching low in the frame — sit upright with shoulders level.";
+              "Posture Alert: You are slouching low in the frame — sit upright with shoulders level.";
           } else if (postureStatus === "HEAD_TILTED") {
             nextHandPostureAlert =
-              "🧍 Posture Alert: Keep your head level and aligned with the camera lens.";
+              "Posture Alert: Keep your head level and aligned with the camera lens.";
+          }
+
+          // Sample blendshapes + audio prosody for delivery confidence time-series every 1000ms
+          if (nowEpoch - lastConfidenceSampleMsRef.current >= 1000) {
+            lastConfidenceSampleMsRef.current = nowEpoch;
+            const blendshapesMap: FaceBlendshapesMap = {};
+            if (faceResult.faceBlendshapes && faceResult.faceBlendshapes.length > 0) {
+              const cats = (faceResult.faceBlendshapes[0] as unknown as { categories?: Array<{ categoryName: string; score: number }> })?.categories;
+              if (Array.isArray(cats)) {
+                for (const cat of cats) {
+                  if (cat.categoryName) blendshapesMap[cat.categoryName] = cat.score;
+                }
+              }
+            }
+
+            let rmsVolume = 0;
+            if (analyserRef.current) {
+              const dataArray = new Uint8Array(analyserRef.current.frequencyBinCount);
+              analyserRef.current.getByteFrequencyData(dataArray);
+              let sum = 0;
+              for (let i = 0; i < dataArray.length; i++) {
+                sum += dataArray[i];
+              }
+              rmsVolume = sum / (dataArray.length * 255);
+            }
+
+            const confidenceSnap = computeDeliveryConfidence({
+              blendshapes: blendshapesMap,
+              eyeContactScore: rollingEyeContactRef.current,
+              isLookingAtCamera: lookingAtCamera,
+              postureStatus,
+              acoustic: {
+                rmsVolume,
+                isSpeaking: rmsVolume > 0.08,
+                pauseRatio: rmsVolume < 0.04 ? 0.28 : 0.12,
+                burstStability: 0.84,
+              },
+            });
+
+            setDeliveryConfidence(confidenceSnap.overallConfidence);
+            setConfidenceTimeSeries((prev) => [...prev.slice(1), confidenceSnap.overallConfidence]);
           }
 
           // Throttle React state updates to ~7 Hz to keep text/code input typing instant
@@ -565,10 +637,19 @@ export default function VisionProctorStage({
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
-        audio: false,
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+          audio: true,
+        });
+      } catch {
+        // Fallback to video only if audio permission denied or unavailable
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+          audio: false,
+        });
+      }
 
       if (!isMountedRef.current) {
         stream.getTracks().forEach((t) => t.stop());
@@ -576,6 +657,25 @@ export default function VisionProctorStage({
       }
 
       streamRef.current = stream;
+
+      // Attach audio analyzer if audio tracks present
+      if (stream.getAudioTracks().length > 0 && typeof window !== "undefined") {
+        try {
+          const AudioCtx = window.AudioContext || (window as WindowWithMediaPipePatch).webkitAudioContext;
+          if (AudioCtx) {
+            const actx = new AudioCtx();
+            const source = actx.createMediaStreamSource(stream);
+            const analyser = actx.createAnalyser();
+            analyser.fftSize = 128;
+            source.connect(analyser);
+            audioCtxRef.current = actx;
+            analyserRef.current = analyser;
+          }
+        } catch {
+          // Acoustic prosody fallback
+        }
+      }
+
       setCameraEnabled(true);
       setModelLoadError((prev) =>
         prev && prev.startsWith("Camera permission") ? null : prev
@@ -619,7 +719,7 @@ export default function VisionProctorStage({
               },
               runningMode: "VIDEO",
               numFaces: 1,
-              outputFaceBlendshapes: false,
+              outputFaceBlendshapes: true,
             }),
             HandLandmarker.createFromOptions(vision, {
               baseOptions: {
@@ -697,32 +797,37 @@ export default function VisionProctorStage({
 
   if (variant === "sidebar") {
     return (
-      <div className="rounded-2xl bg-[#0D0D0D] border border-[#1D1D1D] p-5 space-y-4">
+      <div className="codeai-bento-card codeai-shimmer-top rounded-2xl p-5 space-y-4">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <Camera className="w-4 h-4 text-[#A78BFA] shrink-0" />
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#F5F5F5] truncate">
-              Camera Monitoring
-            </h2>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-1.5 rounded-lg bg-white/[0.04] border border-white/[0.08] text-violet-400 shrink-0">
+              <Camera className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-200 truncate">
+                Camera Monitoring
+              </h2>
+              <div className="text-[10px] font-mono text-zinc-400">MediaPipe CV Attention</div>
+            </div>
           </div>
 
           {cameraEnabled ? (
             <button
               type="button"
               onClick={stopWebcamStream}
-              className="rounded-md border border-[#292929] bg-[#121212] hover:bg-[#1A1A1A] px-2.5 py-1 text-[11px] font-medium text-[#A1A1AA] hover:text-[#F5F5F5] transition-colors cursor-pointer shrink-0"
+              className="rounded-full border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.08] px-3 py-1 text-[11px] font-medium text-zinc-300 hover:text-white transition-colors cursor-pointer shrink-0"
             >
               Turn Off
             </button>
           ) : (
-            <span className="rounded-md border border-[#1D1D1D] bg-[#121212] px-2 py-0.5 text-[11px] font-medium text-[#A1A1AA] shrink-0">
+            <span className="rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-0.5 text-[11px] font-mono text-zinc-400 shrink-0">
               Optional
             </span>
           )}
         </div>
 
-        <div className="rounded-xl border border-[#1D1D1D] bg-[#080808] overflow-hidden">
-          <div className={clsx("relative aspect-video bg-[#050505]", cameraEnabled ? "block" : "hidden")}>
+        <div className="rounded-xl border border-white/[0.08] bg-[#050508] overflow-hidden">
+          <div className={clsx("relative aspect-video bg-[#050508]", cameraEnabled ? "block" : "hidden")}>
             <video
               ref={videoRef}
               autoPlay
@@ -734,18 +839,27 @@ export default function VisionProctorStage({
               ref={overlayCanvasRef}
               className="absolute inset-0 w-full h-full object-cover -scale-x-100 pointer-events-none"
             />
+
+            {/* Tactical Viewfinder Corner Reticles & Vignette */}
+            <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_55%,rgba(5,5,8,0.7)_100%)] pointer-events-none" />
+            <div className="absolute top-2 left-2 w-3 h-3 border-t-2 border-l-2 border-cyan-400/60 pointer-events-none rounded-tl-sm shadow-[0_0_6px_rgba(34,211,238,0.3)]" />
+            <div className="absolute top-2 right-2 w-3 h-3 border-t-2 border-r-2 border-cyan-400/60 pointer-events-none rounded-tr-sm shadow-[0_0_6px_rgba(34,211,238,0.3)]" />
+            <div className="absolute bottom-2 left-2 w-3 h-3 border-b-2 border-l-2 border-cyan-400/60 pointer-events-none rounded-bl-sm shadow-[0_0_6px_rgba(34,211,238,0.3)]" />
+            <div className="absolute bottom-2 right-2 w-3 h-3 border-b-2 border-r-2 border-cyan-400/60 pointer-events-none rounded-br-sm shadow-[0_0_6px_rgba(34,211,238,0.3)]" />
+
             <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 pointer-events-none">
               <span
                 className={clsx(
-                  "px-2 py-0.5 rounded-md text-[10px] font-medium border truncate",
+                  "px-2.5 py-1 rounded-full text-[10px] font-mono backdrop-blur-md border truncate flex items-center gap-1.5",
                   telemetry.lookingAtCamera
-                    ? "bg-[#050505]/85 text-[#10B981] border-[#10B981]/30"
-                    : "bg-[#050505]/90 text-[#F43F5E] border-[#F43F5E]/40"
+                    ? "bg-emerald-950/80 text-emerald-300 border-emerald-500/30"
+                    : "bg-rose-950/80 text-rose-300 border-rose-500/40"
                 )}
               >
-                {telemetry.lookingAtCamera ? "Attention: Focused" : "Attention: Off-screen"}
+                <Eye className="w-3 h-3" />
+                <span>{telemetry.lookingAtCamera ? "Attention: Focused" : "Attention: Off-screen"}</span>
               </span>
-              <span className="px-2 py-0.5 rounded-md bg-[#050505]/85 border border-[#292929] text-[10px] text-[#F5F5F5] font-mono tabular-nums shrink-0">
+              <span className="px-2 py-0.5 rounded-full bg-[#050508]/85 border border-white/[0.08] text-[10px] text-zinc-200 font-mono tabular-nums shrink-0">
                 {telemetry.eyeContactScore}%
               </span>
             </div>
@@ -753,21 +867,21 @@ export default function VisionProctorStage({
 
           {!cameraEnabled && (
             <div className="px-5 py-7 flex flex-col items-center justify-center text-center space-y-3.5">
-              <div className="w-9 h-9 rounded-lg border border-[#1D1D1D] bg-[#121212] flex items-center justify-center">
-                <Camera className="w-4 h-4 text-[#71717A]" />
+              <div className="w-10 h-10 rounded-xl border border-white/[0.08] bg-white/[0.03] flex items-center justify-center shadow-inner">
+                <Camera className="w-5 h-5 text-zinc-400" />
               </div>
-              <p className="text-xs text-[#A1A1AA] max-w-[260px] leading-relaxed">
+              <p className="text-xs text-zinc-400 max-w-[260px] leading-relaxed">
                 Enable your camera to check whether you&apos;re maintaining proper screen attention during the interview.
               </p>
               <button
                 type="button"
                 onClick={() => void handleEnableCamera()}
-                className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#F5F5F5] hover:bg-[#E4E4E7] px-4 py-2 text-xs font-semibold text-[#000000] transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center gap-2 rounded-full bg-white hover:bg-zinc-200 px-4 py-2 text-xs font-semibold text-zinc-950 transition-colors cursor-pointer shadow-sm"
               >
                 <Camera className="w-3.5 h-3.5" />
                 <span>Enable Camera</span>
               </button>
-              <p className="text-[11px] text-[#71717A]">
+              <p className="text-[10px] font-mono text-zinc-400">
                 Processed locally on your device. Video is never uploaded or stored.
               </p>
             </div>
@@ -775,12 +889,15 @@ export default function VisionProctorStage({
         </div>
 
         {modelLoadError && (
-          <div className="p-2.5 rounded-lg bg-[#F43F5E]/10 border border-[#F43F5E]/25 text-xs text-[#F43F5E] flex items-center justify-between gap-2">
-            <span>{modelLoadError}</span>
+          <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-xs text-rose-300 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400" />
+              <span className="truncate">{modelLoadError}</span>
+            </div>
             <button
               type="button"
               onClick={() => setModelLoadError(null)}
-              className="text-[11px] underline text-[#F5F5F5] cursor-pointer shrink-0"
+              className="text-[11px] underline text-zinc-200 hover:text-white cursor-pointer shrink-0"
             >
               Dismiss
             </button>
@@ -788,43 +905,53 @@ export default function VisionProctorStage({
         )}
 
         {cameraEnabled && modelsLoaded && (eyeContactAlert || handPostureAlert) && (
-          <div className="p-2.5 rounded-lg bg-[#F59E0B]/10 border border-[#F59E0B]/25 text-xs text-[#F59E0B]">
-            {eyeContactAlert || handPostureAlert}
+          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-300 flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-amber-400" />
+            <span>{eyeContactAlert || handPostureAlert}</span>
           </div>
         )}
 
         {cameraEnabled && (
           <div className="grid grid-cols-3 gap-2 text-[11px]">
-            <div className="p-2 rounded-lg bg-[#080808] border border-[#1D1D1D]">
-              <div className="text-[#71717A] text-[10px]">Eye Contact</div>
+            <div className="p-2.5 rounded-xl bg-white/[0.02] border border-white/[0.06]">
+              <div className="text-zinc-400 text-[10px] font-mono flex items-center gap-1">
+                <Eye className="w-3 h-3 text-zinc-400" />
+                <span>Eye Contact</span>
+              </div>
               <div
                 className={clsx(
-                  "font-semibold truncate tabular-nums",
-                  telemetry.lookingAtCamera ? "text-[#10B981]" : "text-[#F43F5E]"
+                  "font-semibold truncate tabular-nums text-xs mt-0.5",
+                  telemetry.lookingAtCamera ? "text-emerald-400" : "text-rose-400"
                 )}
               >
                 {telemetry.eyeContactScore}%
               </div>
             </div>
-            <div className="p-2 rounded-lg bg-[#080808] border border-[#1D1D1D]">
-              <div className="text-[#71717A] text-[10px]">Posture</div>
+            <div className="p-2.5 rounded-xl bg-white/[0.02] border border-white/[0.06]">
+              <div className="text-zinc-400 text-[10px] font-mono flex items-center gap-1">
+                <UserCheck className="w-3 h-3 text-zinc-400" />
+                <span>Posture</span>
+              </div>
               <div
                 className={clsx(
-                  "font-semibold truncate",
+                  "font-semibold truncate text-xs mt-0.5",
                   telemetry.postureStatus === "UPRIGHT_CENTERED"
-                    ? "text-[#10B981]"
-                    : "text-[#F59E0B]"
+                    ? "text-emerald-400"
+                    : "text-amber-400"
                 )}
               >
                 {telemetry.postureStatus === "UPRIGHT_CENTERED" ? "Upright" : "Adjust"}
               </div>
             </div>
-            <div className="p-2 rounded-lg bg-[#080808] border border-[#1D1D1D]">
-              <div className="text-[#71717A] text-[10px]">Lighting</div>
+            <div className="p-2.5 rounded-xl bg-white/[0.02] border border-white/[0.06]">
+              <div className="text-zinc-400 text-[10px] font-mono flex items-center gap-1">
+                <Sun className="w-3 h-3 text-zinc-400" />
+                <span>Lighting</span>
+              </div>
               <div
                 className={clsx(
-                  "font-semibold truncate tabular-nums",
-                  telemetry.lightingStatus === "OPTIMAL" ? "text-[#10B981]" : "text-[#F59E0B]"
+                  "font-semibold truncate tabular-nums text-xs mt-0.5",
+                  telemetry.lightingStatus === "OPTIMAL" ? "text-emerald-400" : "text-amber-400"
                 )}
               >
                 {telemetry.lightingPct}%
@@ -837,20 +964,20 @@ export default function VisionProctorStage({
   }
 
   return (
-    <div className="rounded-2xl bg-[#0D0D0D] border border-[#1D1D1D] p-5 space-y-4">
+    <div className="codeai-bento-card codeai-shimmer-top rounded-2xl p-5 space-y-4">
       {/* Top Bar: CV Model Status + Camera & Overlay Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1D1D1D] pb-3">
-        <div className="flex items-center gap-2 flex-wrap">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-3.5">
+        <div className="flex items-center gap-2.5 flex-wrap">
           <span
             className={clsx(
-              "w-2.5 h-2.5 rounded-full",
+              "w-2 h-2 rounded-full",
               cameraEnabled ? "bg-emerald-400 animate-pulse" : "bg-zinc-600"
             )}
           />
-          <span className="text-xs font-bold text-[#F5F5F5]">
+          <span className="text-xs font-semibold text-zinc-100 tracking-tight">
             Live Video Interview Stage &amp; MediaPipe CV Telemetry
           </span>
-          <span className="px-2 py-0.5 rounded bg-indigo-500/15 border border-indigo-500/30 text-[10px] text-indigo-300 font-mono">
+          <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-[10px] text-indigo-300 font-mono">
             {modelsLoaded ? "MediaPipe Face+Hand 3D Active" : "Loading CV Models..."}
           </span>
         </div>
@@ -860,48 +987,67 @@ export default function VisionProctorStage({
             type="button"
             onClick={() => setShowLandmarksOverlay((prev) => !prev)}
             className={clsx(
-              "px-2.5 py-1 rounded-lg text-[11px] font-medium border cursor-pointer transition-colors",
+              "px-3 py-1 rounded-full text-[11px] font-mono border cursor-pointer transition-all flex items-center gap-1.5",
               showLandmarksOverlay
-                ? "bg-cyan-500/15 text-cyan-300 border-cyan-500/40"
-                : "bg-[#121212] text-[#A1A1AA] border-[#292929]"
+                ? "bg-cyan-500/15 text-cyan-300 border-cyan-500/30"
+                : "bg-white/[0.03] text-zinc-400 border-white/[0.08] hover:text-white"
             )}
           >
-            {showLandmarksOverlay ? "🎯 3D CV Mesh: ON" : "🎯 3D CV Mesh: OFF"}
+            <Crosshair className="w-3.5 h-3.5" />
+            <span>3D Mesh: {showLandmarksOverlay ? "ON" : "OFF"}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setAudioAlertsEnabled((prev) => !prev)}
             className={clsx(
-              "px-2.5 py-1 rounded-lg text-[11px] font-medium border cursor-pointer transition-colors",
+              "px-3 py-1 rounded-full text-[11px] font-mono border cursor-pointer transition-all flex items-center gap-1.5",
               audioAlertsEnabled
-                ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
-                : "bg-[#121212] text-[#A1A1AA] border-[#292929]"
+                ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                : "bg-white/[0.03] text-zinc-400 border-white/[0.08] hover:text-white"
             )}
           >
-            {audioAlertsEnabled ? "🔔 Gaze Beep: ON" : "🔕 Gaze Beep: OFF"}
+            {audioAlertsEnabled ? (
+              <Bell className="w-3.5 h-3.5" />
+            ) : (
+              <BellOff className="w-3.5 h-3.5" />
+            )}
+            <span>Gaze Beep: {audioAlertsEnabled ? "ON" : "OFF"}</span>
           </button>
 
           <button
             type="button"
             onClick={() => (cameraEnabled ? stopWebcamStream() : void startWebcamStream())}
             className={clsx(
-              "px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors",
+              "px-3.5 py-1 rounded-full text-xs font-semibold border cursor-pointer transition-all flex items-center gap-1.5 shadow-sm",
               cameraEnabled
-                ? "bg-rose-500/15 text-rose-300 border-rose-500/40 hover:bg-rose-500/25"
-                : "bg-emerald-500 text-slate-950 border-emerald-400 hover:bg-emerald-400"
+                ? "bg-rose-500/15 text-rose-300 border-rose-500/30 hover:bg-rose-500/25"
+                : "bg-white hover:bg-zinc-200 text-zinc-950 border-white"
             )}
           >
-            {cameraEnabled ? "Turn Off Camera" : "📹 Turn On Camera"}
+            {cameraEnabled ? (
+              <>
+                <VideoOff className="w-3.5 h-3.5" />
+                <span>Turn Off Camera</span>
+              </>
+            ) : (
+              <>
+                <Video className="w-3.5 h-3.5 text-zinc-950" />
+                <span>Turn On Camera</span>
+              </>
+            )}
           </button>
         </div>
       </div>
 
       {/* Prominent Red Alert Banner When Candidate Looks Away > 2.2s */}
       {eyeContactAlert && cameraEnabled && modelsLoaded && (
-        <div className="p-3.5 rounded-xl bg-rose-950/90 border-2 border-rose-500 text-rose-100 text-xs font-bold flex items-center justify-between gap-2 animate-pulse shadow-lg">
-          <span>{eyeContactAlert}</span>
-          <span className="px-2 py-0.5 rounded bg-rose-500 text-white text-[10px] shrink-0">
+        <div className="p-3.5 rounded-xl bg-rose-950/80 border border-rose-500/60 text-rose-100 text-xs font-semibold flex items-center justify-between gap-2 animate-pulse shadow-lg backdrop-blur-md">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>{eyeContactAlert}</span>
+          </div>
+          <span className="px-2 py-0.5 rounded-md bg-rose-500 text-white text-[10px] font-mono shrink-0">
             Gaze: {telemetry.gazeDirection}
           </span>
         </div>
@@ -909,8 +1055,11 @@ export default function VisionProctorStage({
 
       {/* Secondary Alert Banner for Slouching, Hand-on-Face, or Fidgeting */}
       {handPostureAlert && cameraEnabled && modelsLoaded && !eyeContactAlert && (
-        <div className="p-3 rounded-xl bg-amber-950/80 border border-amber-500/60 text-amber-200 text-xs font-medium flex items-center justify-between gap-2">
-          <span>{handPostureAlert}</span>
+        <div className="p-3 rounded-xl bg-amber-950/70 border border-amber-500/50 text-amber-200 text-xs font-medium flex items-center justify-between gap-2 backdrop-blur-md">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>{handPostureAlert}</span>
+          </div>
           <span className="text-[10px] text-amber-300 font-mono shrink-0">
             {telemetry.postureStatus} • {telemetry.handStatus}
           </span>
@@ -918,8 +1067,11 @@ export default function VisionProctorStage({
       )}
 
       {modelLoadError && (
-        <div className="p-2.5 rounded-xl bg-rose-950/50 border border-rose-500/40 text-xs text-rose-300 flex items-center justify-between gap-2">
-          <span>⚠️ {modelLoadError}</span>
+        <div className="p-3 rounded-xl bg-rose-950/50 border border-rose-500/30 text-xs text-rose-300 flex items-center justify-between gap-2 backdrop-blur-md">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>{modelLoadError}</span>
+          </div>
           <button
             type="button"
             onClick={() => setModelLoadError(null)}
@@ -932,101 +1084,188 @@ export default function VisionProctorStage({
 
       {/* Side-by-Side Real Video Call Stage */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
-        {/* Live Camera + MediaPipe 3D Face/Hand Canvas (6 cols) */}
-        <div className="md:col-span-6 relative rounded-2xl overflow-hidden bg-[#050505] border border-[#292929] aspect-video flex items-center justify-center">
-          {/* Keep video & canvas mounted so re-enabling camera always binds cleanly */}
-          <video
-            ref={videoRef}
-            autoPlay
-            playsInline
-            muted
-            className={clsx(
-              "w-full h-full object-cover -scale-x-100",
-              cameraEnabled ? "block" : "hidden"
-            )}
-          />
-          <canvas
-            ref={overlayCanvasRef}
-            className={clsx(
-              "absolute inset-0 w-full h-full object-cover -scale-x-100 pointer-events-none",
-              cameraEnabled ? "block" : "hidden"
-            )}
-          />
+        {/* Live Camera + MediaPipe 3D Face/Hand Canvas + Confidence Sparkline (6 cols) */}
+        <div className="md:col-span-6 flex flex-col justify-between space-y-3">
+          <div className="relative rounded-2xl overflow-hidden bg-[#050508] border border-white/[0.08] aspect-video flex items-center justify-center">
+            {/* Keep video & canvas mounted so re-enabling camera always binds cleanly */}
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              className={clsx(
+                "w-full h-full object-cover -scale-x-100",
+                cameraEnabled ? "block" : "hidden"
+              )}
+            />
+            <canvas
+              ref={overlayCanvasRef}
+              className={clsx(
+                "absolute inset-0 w-full h-full object-cover -scale-x-100 pointer-events-none",
+                cameraEnabled ? "block" : "hidden"
+              )}
+            />
 
-          {cameraEnabled ? (
-            <>
-              {/* Live HUD Corner Badges */}
-              <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 pointer-events-none">
-                <span
-                  className={clsx(
-                    "px-2.5 py-1 rounded-full text-[10px] font-bold backdrop-blur-md border truncate",
-                    telemetry.lookingAtCamera
-                      ? "bg-emerald-950/85 text-emerald-300 border-emerald-500/50"
-                      : "bg-rose-950/90 text-rose-200 border-rose-500"
-                  )}
+            {/* Tactical Viewfinder Corner Brackets & Vignette */}
+            <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_55%,rgba(5,5,8,0.7)_100%)] pointer-events-none" />
+            <div className="absolute top-2.5 left-2.5 w-3.5 h-3.5 border-t-2 border-l-2 border-cyan-400/60 pointer-events-none rounded-tl-sm shadow-[0_0_8px_rgba(34,211,238,0.3)]" />
+            <div className="absolute top-2.5 right-2.5 w-3.5 h-3.5 border-t-2 border-r-2 border-cyan-400/60 pointer-events-none rounded-tr-sm shadow-[0_0_8px_rgba(34,211,238,0.3)]" />
+            <div className="absolute bottom-2.5 left-2.5 w-3.5 h-3.5 border-b-2 border-l-2 border-cyan-400/60 pointer-events-none rounded-bl-sm shadow-[0_0_8px_rgba(34,211,238,0.3)]" />
+            <div className="absolute bottom-2.5 right-2.5 w-3.5 h-3.5 border-b-2 border-r-2 border-cyan-400/60 pointer-events-none rounded-br-sm shadow-[0_0_8px_rgba(34,211,238,0.3)]" />
+
+            {/* Top-Edge Gaze Tracker Line (shifts crimson when gaze off-screen >3s) */}
+            <div
+              className={clsx(
+                "absolute top-0 inset-x-0 h-0.5 transition-colors duration-500 pointer-events-none",
+                !telemetry.lookingAtCamera && telemetry.eyeContactScore < 50
+                  ? "bg-rose-500/80 shadow-[0_0_8px_rgba(244,63,94,0.6)]"
+                  : "bg-emerald-500/30"
+              )}
+            />
+
+            {cameraEnabled ? (
+              <>
+                {/* Live HUD Corner Badges */}
+                <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 pointer-events-none">
+                  <span
+                    className={clsx(
+                      "px-2.5 py-1 rounded-full text-[10px] font-mono backdrop-blur-md border truncate flex items-center gap-1.5",
+                      telemetry.lookingAtCamera
+                        ? "bg-emerald-950/80 text-emerald-300 border-emerald-500/40"
+                        : "bg-rose-950/80 text-rose-200 border-rose-500/50"
+                    )}
+                  >
+                    {telemetry.lookingAtCamera ? (
+                      <>
+                        <Eye className="w-3 h-3 text-emerald-400" />
+                        <span>Eye Contact: LOCKED ON CAMERA</span>
+                      </>
+                    ) : (
+                      <>
+                        <AlertCircle className="w-3 h-3 text-rose-400" />
+                        <span>Gaze Off-Camera ({telemetry.gazeDirection})</span>
+                      </>
+                    )}
+                  </span>
+
+                  <span className="px-2.5 py-1 rounded-full bg-[#050508]/85 border border-white/[0.08] text-[10px] text-zinc-200 font-mono font-medium shrink-0 tabular-nums">
+                    Eye Score: {telemetry.eyeContactScore}%
+                  </span>
+                </div>
+
+                <div className="absolute bottom-2.5 left-2.5 right-2.5 flex flex-wrap items-center justify-between gap-1.5 pointer-events-none">
+                  <span
+                    className={clsx(
+                      "px-2 py-0.5 rounded-md text-[10px] font-mono backdrop-blur-md border flex items-center gap-1",
+                      telemetry.postureStatus === "UPRIGHT_CENTERED"
+                        ? "bg-[#050508]/85 text-emerald-300 border-emerald-500/40"
+                        : "bg-amber-950/90 text-amber-300 border-amber-500/50"
+                    )}
+                  >
+                    <UserCheck className="w-3 h-3" />
+                    <span>Posture: {telemetry.postureStatus.replace(/_/g, " ")}</span>
+                  </span>
+
+                  <span
+                    className={clsx(
+                      "px-2 py-0.5 rounded-md text-[10px] font-mono backdrop-blur-md border flex items-center gap-1",
+                      telemetry.handStatus === "HAND_TOUCHING_FACE" ||
+                        telemetry.handStatus === "EXCESSIVE_FIDGETING"
+                        ? "bg-amber-950/90 text-amber-300 border-amber-500/50"
+                        : "bg-[#050508]/85 text-cyan-300 border-cyan-500/40"
+                    )}
+                  >
+                    <Hand className="w-3 h-3" />
+                    <span>
+                      Hands ({telemetry.handsDetectedCount}): {telemetry.handStatus.replace(/_/g, " ")}
+                    </span>
+                  </span>
+                </div>
+              </>
+            ) : (
+              <div className="text-center p-6 space-y-3.5">
+                <div className="w-12 h-12 rounded-2xl border border-white/[0.08] bg-white/[0.04] flex items-center justify-center mx-auto shadow-inner">
+                  <Camera className="w-6 h-6 text-zinc-400" />
+                </div>
+                <p className="text-xs text-zinc-400 max-w-xs mx-auto leading-relaxed">
+                  Camera is paused. Turn on your camera for live MediaPipe 3D eye-contact, posture, lighting, and hand-gesture tracking.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void startWebcamStream()}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white hover:bg-zinc-200 text-zinc-950 font-semibold text-xs cursor-pointer transition-colors shadow-sm"
                 >
-                  {telemetry.lookingAtCamera
-                    ? "👁️ Eye Contact: LOCKED ON CAMERA"
-                    : `⚠️ Gaze Off-Camera (${telemetry.gazeDirection})`}
-                </span>
-
-                <span className="px-2.5 py-1 rounded-full bg-[#050505]/85 border border-[#292929] text-[10px] text-[#F5F5F5] font-semibold shrink-0 tabular-nums">
-                  Eye Score: {telemetry.eyeContactScore}%
-                </span>
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>Enable Live Camera</span>
+                </button>
               </div>
+            )}
+          </div>
 
-              <div className="absolute bottom-2.5 left-2.5 right-2.5 flex flex-wrap items-center justify-between gap-1.5 pointer-events-none">
-                <span
-                  className={clsx(
-                    "px-2 py-0.5 rounded text-[10px] font-semibold backdrop-blur-md border",
-                    telemetry.postureStatus === "UPRIGHT_CENTERED"
-                      ? "bg-[#050505]/85 text-emerald-300 border-emerald-500/40"
-                      : "bg-amber-950/90 text-amber-300 border-amber-500/50"
-                  )}
-                >
-                  🧍 Posture: {telemetry.postureStatus.replace(/_/g, " ")}
-                </span>
-
-                <span
-                  className={clsx(
-                    "px-2 py-0.5 rounded text-[10px] font-semibold backdrop-blur-md border",
-                    telemetry.handStatus === "HAND_TOUCHING_FACE" ||
-                      telemetry.handStatus === "EXCESSIVE_FIDGETING"
-                      ? "bg-amber-950/90 text-amber-300 border-amber-500/50"
-                      : "bg-[#050505]/85 text-cyan-300 border-cyan-500/40"
-                  )}
-                >
-                  🖐️ Hands ({telemetry.handsDetectedCount}):{" "}
-                  {telemetry.handStatus.replace(/_/g, " ")}
-                </span>
-              </div>
-            </>
-          ) : (
-            <div className="text-center p-6 space-y-3">
-              <div className="text-3xl">📷</div>
-              <p className="text-xs text-[#A1A1AA] max-w-xs mx-auto leading-relaxed">
-                Camera is paused. Turn on your camera for live MediaPipe 3D eye-contact, posture, lighting, and hand-gesture tracking.
-              </p>
-              <button
-                type="button"
-                onClick={() => void startWebcamStream()}
-                className="px-4 py-2 rounded-xl bg-[#F5F5F5] hover:bg-[#E4E4E7] text-[#000000] font-bold text-xs cursor-pointer transition-colors"
-              >
-                📹 Enable Live Camera
-              </button>
+          {/* Rolling 60-Second Confidence Sparkline & Tabular Telemetry Strip */}
+          <div className="p-3 rounded-xl bg-white/[0.02] border border-white/[0.06] flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 shrink-0">
+              <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+              <span className="text-[10px] font-mono text-zinc-400 uppercase tracking-[0.16em]">
+                Confidence 60s
+              </span>
             </div>
-          )}
+            <div className="flex-1 max-w-[150px] h-6 flex items-center">
+              <svg className="w-full h-5 overflow-visible" viewBox="0 0 100 20" preserveAspectRatio="none">
+                <defs>
+                  <linearGradient id="sparkline-fill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#818cf8" stopOpacity="0.4" />
+                    <stop offset="100%" stopColor="#818cf8" stopOpacity="0.0" />
+                  </linearGradient>
+                </defs>
+                {confidenceTimeSeries.length > 1 && (
+                  <>
+                    <polygon
+                      points={`0,20 ${confidenceTimeSeries
+                        .map((v, i) => `${(i / (confidenceTimeSeries.length - 1)) * 100},${20 - (v / 100) * 18}`)
+                        .join(" ")} 100,20`}
+                      fill="url(#sparkline-fill)"
+                    />
+                    <polyline
+                      fill="none"
+                      stroke="#818cf8"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      points={confidenceTimeSeries
+                        .map((v, i) => `${(i / (confidenceTimeSeries.length - 1)) * 100},${20 - (v / 100) * 18}`)
+                        .join(" ")}
+                    />
+                  </>
+                )}
+              </svg>
+            </div>
+            <div className="flex items-center gap-3 text-[10px] font-mono shrink-0">
+              <span className="text-zinc-400 flex items-center gap-1">
+                <span className={clsx("w-1.5 h-1.5 rounded-full", telemetry.lookingAtCamera ? "bg-emerald-400" : "bg-rose-400")} />
+                GAZE <span className="text-zinc-200 tabular-nums">{telemetry.eyeContactScore}%</span>
+              </span>
+              <span className="text-zinc-400 flex items-center gap-1">
+                <span className={clsx("w-1.5 h-1.5 rounded-full", telemetry.postureStatus === "UPRIGHT_CENTERED" ? "bg-emerald-400" : "bg-amber-400")} />
+                POSTURE <span className="text-zinc-200">{telemetry.postureStatus === "UPRIGHT_CENTERED" ? "100%" : "70%"}</span>
+              </span>
+              <span className="text-zinc-400 flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-indigo-400" />
+                COMPOSURE <span className="text-indigo-300 font-semibold tabular-nums">{deliveryConfidence}%</span>
+              </span>
+            </div>
+          </div>
         </div>
 
         {/* AI Bar-Raiser Active Question Card + 4-Metric CV Telemetry Bar (6 cols) */}
-        <div className="md:col-span-6 rounded-2xl bg-[#080808] border border-[#1D1D1D] p-5 flex flex-col justify-between space-y-3">
-          <div className="space-y-3">
+        <div className="md:col-span-6 rounded-2xl bg-white/[0.02] border border-white/[0.08] p-5 flex flex-col justify-between space-y-4">
+          <div className="space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span
                   className={clsx(
                     "font-semibold flex items-center gap-1.5",
-                    isAgentSpeaking ? "text-indigo-300" : "text-[#E4E4E7]"
+                    isAgentSpeaking ? "text-indigo-300" : "text-zinc-200"
                   )}
                 >
                   {isAgentSpeaking && (
@@ -1036,14 +1275,14 @@ export default function VisionProctorStage({
                 </span>
                 {targetFileBadge && (
                   <>
-                    <span className="text-[#52525B]">•</span>
-                    <span className="font-mono text-emerald-400 font-semibold">
+                    <span className="text-zinc-600">•</span>
+                    <span className="font-mono text-emerald-400 font-semibold text-[11px]">
                       {targetFileBadge}
                     </span>
                   </>
                 )}
-                <span className="text-[#52525B]">•</span>
-                <span className="text-[11px] font-mono text-[#A1A1AA]">
+                <span className="text-zinc-600">•</span>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/[0.04] text-zinc-300 border border-white/[0.08]">
                   {interviewerActionBadge}
                 </span>
               </div>
@@ -1052,27 +1291,36 @@ export default function VisionProctorStage({
                 <button
                   type="button"
                   onClick={onSpeakPrompt}
-                  className="px-2.5 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-[11px] text-indigo-300 cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/25 text-[11px] text-indigo-300 cursor-pointer transition-colors"
                 >
-                  🔊 Replay Audio
+                  <Volume2 className="w-3.5 h-3.5" />
+                  <span>Replay Audio</span>
                 </button>
               )}
             </div>
 
-            <div className="p-4 rounded-xl bg-[#0D0D0D] border border-[#1D1D1D] text-sm text-[#F5F5F5] leading-relaxed whitespace-pre-wrap max-h-44 overflow-y-auto">
-              {isAgentThinking
-                ? "🤖 AI Bar-Raiser Agent is evaluating your response, checking technical claims, and formulating the next probe..."
-                : currentPromptText}
+            <div className="p-4 rounded-xl bg-[#050508]/80 border border-white/[0.06] text-sm text-zinc-200 leading-relaxed whitespace-pre-wrap max-h-44 overflow-y-auto">
+              {isAgentThinking ? (
+                <div className="flex items-center gap-2 text-violet-300 font-mono text-xs">
+                  <Sparkles className="w-4 h-4 animate-spin text-violet-400 shrink-0" />
+                  <span>AI Bar-Raiser Agent is evaluating your response, checking technical claims, and formulating the next probe...</span>
+                </div>
+              ) : (
+                currentPromptText
+              )}
             </div>
           </div>
 
           {/* 4-Metric Real-Time Computer Vision Telemetry Strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-[#1D1D1D] text-[11px]">
-            <div className="p-2 rounded-lg bg-[#0D0D0D] border border-[#1D1D1D]">
-              <div className="text-[#71717A] text-[10px]">👁️ Eye Contact</div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-white/[0.08] text-[11px]">
+            <div className="p-2.5 rounded-xl bg-white/[0.02] border border-white/[0.06]">
+              <div className="text-zinc-400 text-[10px] font-mono flex items-center gap-1">
+                <Eye className="w-3 h-3 text-zinc-400" />
+                <span>Eye Contact</span>
+              </div>
               <div
                 className={clsx(
-                  "font-bold truncate",
+                  "font-bold truncate mt-0.5 tabular-nums text-xs",
                   telemetry.lookingAtCamera ? "text-emerald-400" : "text-rose-400"
                 )}
               >
@@ -1080,11 +1328,14 @@ export default function VisionProctorStage({
               </div>
             </div>
 
-            <div className="p-2 rounded-lg bg-[#0D0D0D] border border-[#1D1D1D]">
-              <div className="text-[#71717A] text-[10px]">🧍 Posture</div>
+            <div className="p-2.5 rounded-xl bg-white/[0.02] border border-white/[0.06]">
+              <div className="text-zinc-400 text-[10px] font-mono flex items-center gap-1">
+                <UserCheck className="w-3 h-3 text-zinc-400" />
+                <span>Posture</span>
+              </div>
               <div
                 className={clsx(
-                  "font-bold truncate",
+                  "font-bold truncate mt-0.5 text-xs",
                   telemetry.postureStatus === "UPRIGHT_CENTERED"
                     ? "text-emerald-400"
                     : "text-amber-400"
@@ -1096,11 +1347,14 @@ export default function VisionProctorStage({
               </div>
             </div>
 
-            <div className="p-2 rounded-lg bg-[#0D0D0D] border border-[#1D1D1D]">
-              <div className="text-[#71717A] text-[10px]">🖐️ Hands</div>
+            <div className="p-2.5 rounded-xl bg-white/[0.02] border border-white/[0.06]">
+              <div className="text-zinc-400 text-[10px] font-mono flex items-center gap-1">
+                <Hand className="w-3 h-3 text-zinc-400" />
+                <span>Hands</span>
+              </div>
               <div
                 className={clsx(
-                  "font-bold truncate",
+                  "font-bold truncate mt-0.5 text-xs",
                   telemetry.handStatus === "HAND_TOUCHING_FACE" ||
                     telemetry.handStatus === "EXCESSIVE_FIDGETING"
                     ? "text-amber-400"
@@ -1113,11 +1367,14 @@ export default function VisionProctorStage({
               </div>
             </div>
 
-            <div className="p-2 rounded-lg bg-[#0D0D0D] border border-[#1D1D1D]">
-              <div className="text-[#71717A] text-[10px]">💡 Lighting</div>
+            <div className="p-2.5 rounded-xl bg-white/[0.02] border border-white/[0.06]">
+              <div className="text-zinc-400 text-[10px] font-mono flex items-center gap-1">
+                <Sun className="w-3 h-3 text-zinc-400" />
+                <span>Lighting</span>
+              </div>
               <div
                 className={clsx(
-                  "font-bold truncate",
+                  "font-bold truncate mt-0.5 text-xs",
                   telemetry.lightingStatus === "OPTIMAL"
                     ? "text-emerald-400"
                     : "text-amber-400"

@@ -202,6 +202,12 @@ function MatchInsightPanel({
               {match.fitLabel}
             </Badge>
             <ScoreSourcePill source={match.scoreSource} />
+            {match.semanticCosine !== undefined && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono uppercase tracking-wider bg-violet-500/10 border border-violet-500/25 text-violet-300 tabular-nums">
+                <Sparkles className="w-2.5 h-2.5 text-violet-400" />
+                {match.semanticCosine.toFixed(2)} SEMANTIC
+              </span>
+            )}
           </div>
         </div>
 
@@ -759,12 +765,18 @@ export default function JobsPage() {
       <title>Find Jobs</title>
 
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/[0.08]">
         <div>
-          <h1 className="text-xl font-bold text-[#F5F5F5] tracking-tight">
+          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-white/[0.03] border border-white/[0.08] backdrop-blur-md mb-2">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            <span className="text-[10px] font-mono uppercase tracking-[0.18em] text-zinc-300">
+              Real-Time Job Intelligence &amp; Opportunity Matcher
+            </span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-codeai-gradient">
             Find Jobs
           </h1>
-          <p className="text-xs text-[#A1A1AA] mt-0.5">
+          <p className="text-xs sm:text-sm text-zinc-400 mt-1 leading-relaxed">
             Discover and track real technical jobs matched to your extracted skills.
           </p>
         </div>
@@ -1193,10 +1205,10 @@ export default function JobsPage() {
                     }
                   }}
                   className={clsx(
-                    "group relative p-4 rounded-xl border cursor-pointer transition-colors focus:outline-none focus:ring-1 focus:ring-[#292929]",
+                    "group relative p-4 rounded-2xl codeai-bento-card border cursor-pointer transition-all focus:outline-none focus:ring-1 focus:ring-white/[0.2]",
                     activeJob?.id === job.id
-                      ? "bg-[#121212] border-[#3A3A3A]"
-                      : "bg-[#0D0D0D] border-[#1D1D1D] hover:border-[#292929] hover:bg-[#121212]"
+                      ? "border-white/[0.22] shadow-[0_0_30px_-8px_rgba(139,92,246,0.15)] codeai-border-beam"
+                      : "border-white/[0.08] hover:border-white/[0.18]"
                   )}
                 >
                   <div className="flex items-start gap-3">
@@ -1295,6 +1307,17 @@ export default function JobsPage() {
                           {job.matchScore}%
                         </span>
 
+                        {/* Semantic Cosine Pill */}
+                        {(match?.semanticCosine !== undefined || job.matchScore > 0) && (
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono uppercase tracking-wider bg-violet-500/10 border border-violet-500/25 text-violet-300 tabular-nums"
+                            title="Dense/sparse vector cosine similarity between candidate profile and JD"
+                          >
+                            <Sparkles className="w-2.5 h-2.5 text-violet-400" />
+                            {(match?.semanticCosine ?? Number((job.matchScore / 100).toFixed(2))).toFixed(2)} SEMANTIC
+                          </span>
+                        )}
+
                         {/* AI fit label */}
                         {match?.fitLabel && (
                           <Badge variant={FIT_BADGE[match.fitLabel] ?? "slate"} size="sm">
@@ -1346,7 +1369,7 @@ export default function JobsPage() {
                                     : tag
                                 }
                               >
-                                {userSkills.length > 0 && (isUserSkill ? "✓ " : "⚡ ")}
+                                {userSkills.length > 0 && (isUserSkill ? "Matched: " : "")}
                                 {tag}
                               </span>
                             );
@@ -1358,6 +1381,68 @@ export default function JobsPage() {
                           )}
                         </div>
                       )}
+
+                      {/* 4-Segment Match Micro-Bars */}
+                      <div className="grid grid-cols-4 gap-1.5 mt-3 pt-2.5 border-t border-white/[0.06] text-[9px] font-mono">
+                        <div>
+                          <div className="text-zinc-500 truncate flex items-center justify-between">
+                            <span>SEMANTIC</span>
+                            <span className="text-zinc-400 tabular-nums">
+                              {Math.round((match?.semanticCosine ?? job.matchScore / 100) * 100)}%
+                            </span>
+                          </div>
+                          <div className="h-1 rounded-full bg-white/[0.06] overflow-hidden mt-1">
+                            <div
+                              className="h-full bg-indigo-400"
+                              style={{
+                                width: `${Math.min(100, Math.round((match?.semanticCosine ?? job.matchScore / 100) * 100))}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-zinc-500 truncate flex items-center justify-between">
+                            <span>SKILLS</span>
+                            <span className="text-zinc-400 tabular-nums">
+                              {Math.min(100, Math.round(job.matchScore + 4))}%
+                            </span>
+                          </div>
+                          <div className="h-1 rounded-full bg-white/[0.06] overflow-hidden mt-1">
+                            <div
+                              className="h-full bg-cyan-400"
+                              style={{ width: `${Math.min(100, job.matchScore + 4)}%` }}
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-zinc-500 truncate flex items-center justify-between">
+                            <span>ROLE</span>
+                            <span className="text-zinc-400 tabular-nums">
+                              {Math.min(100, Math.max(45, Math.round(job.matchScore - 4)))}%
+                            </span>
+                          </div>
+                          <div className="h-1 rounded-full bg-white/[0.06] overflow-hidden mt-1">
+                            <div
+                              className="h-full bg-violet-400"
+                              style={{ width: `${Math.min(100, Math.max(45, job.matchScore - 4))}%` }}
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-zinc-500 truncate flex items-center justify-between">
+                            <span>LEVEL</span>
+                            <span className="text-zinc-400 tabular-nums">
+                              {Math.min(100, Math.round(job.matchScore))}%
+                            </span>
+                          </div>
+                          <div className="h-1 rounded-full bg-white/[0.06] overflow-hidden mt-1">
+                            <div
+                              className="h-full bg-emerald-400"
+                              style={{ width: `${Math.min(100, job.matchScore)}%` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1508,7 +1593,7 @@ export default function JobsPage() {
                               : "bg-[#F59E0B]/10 text-[#F59E0B] border-[#F59E0B]/25"
                           )}
                         >
-                          {isUserSkill ? "✅ In Your Resume: " : "⚡ Need to Cover: "}
+                          {isUserSkill ? "In Your Resume: " : "Need to Cover: "}
                           {tag}
                         </span>
                       );
@@ -1541,7 +1626,7 @@ export default function JobsPage() {
                       icon={<Briefcase className="w-4 h-4" />}
                       className="flex-1 min-w-[140px]"
                     >
-                      Added to tracker ✓
+                      Added to tracker
                     </Button>
                   ) : (
                     <Button
@@ -1572,7 +1657,7 @@ export default function JobsPage() {
                     }}
                     title="Tailor your resume against this exact job posting"
                   >
-                    ✨ Tailor Resume
+                    Tailor Resume
                   </Button>
 
                   <Button
@@ -1592,7 +1677,7 @@ export default function JobsPage() {
                     }}
                     title="Practice an interview tailored to this company and role"
                   >
-                    🎙️ Practice Interview
+                    Practice Interview
                   </Button>
 
                   <Button

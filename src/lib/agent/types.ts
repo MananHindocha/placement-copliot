@@ -25,7 +25,12 @@ export type AgentRunStatus =
   | "FAILED";
 
 export type AgentApprovalStatus = "PENDING" | "APPROVED" | "REJECTED";
-export type AgentApprovalActionType = "RESUME_DIFF" | "APPLICATION_UPDATE";
+export type AgentApprovalActionType =
+  | "RESUME_DIFF"
+  | "APPLICATION_UPDATE"
+  | "REMEDIATION_DRILL"
+  | "CUSTOM_INTERVIEW"
+  | "PINNED_DSA";
 
 // ─── Evidence & Skill Matrix Contracts ───────────────────────────────────────
 export interface EvidenceLogEntry {
@@ -43,6 +48,9 @@ export interface SkillEvidenceItem {
   claimed_level: ClaimedLevel;
   verified_confidence: ConfidenceTier;
   bluff_risk: boolean;
+  mastery_probability?: number; // BKT P(L_t) in [0, 1]
+  bluff_risk_score?: number;    // Continuous bluff delta [0, 1]
+  irt_theta?: number;           // Estimated latent ability in [-3.0, 3.0]
   evidence_log: EvidenceLogEntry[];
   updated_at?: string;
 }

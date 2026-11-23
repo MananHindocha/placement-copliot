@@ -7,6 +7,7 @@ import type { SkillEvidenceItem, ConfidenceTier, ClaimedLevel } from "@/lib/agen
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
+import SkillConstellationRadar from "@/components/agent/SkillConstellationRadar";
 import {
   Brain,
   ShieldAlert,
@@ -103,7 +104,7 @@ function SkillEvidenceCard({
         <div className="px-4 py-1.5 bg-[#F43F5E]/10 border-b border-[#F43F5E]/25 flex items-center justify-between text-xs font-semibold text-[#F43F5E]">
           <div className="flex items-center gap-1.5">
             <ShieldAlert className="w-4 h-4 text-[#F43F5E] shrink-0" />
-            <span>⚠️ Needs Verification</span>
+            <span>Needs Verification</span>
           </div>
           <span className="text-[10px] font-mono text-[#F43F5E]/90">
             Claimed on resume · Not tested yet
@@ -145,16 +146,68 @@ function SkillEvidenceCard({
           </div>
         </div>
 
-        {/* 4-Step Skill Level Meter */}
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-[10px] font-mono text-[#71717A]">
-            <span>Skill Level:</span>
-            <span className={confConfig.color}>{confConfig.label}</span>
-          </div>
-          <div className="w-full h-1.5 rounded-full bg-[#171717] overflow-hidden border border-[#1D1D1D]">
-            <div className={clsx("h-full transition-all duration-500 rounded-full", confConfig.barWidth)} />
-          </div>
-        </div>
+        {/* BKT Mastery Probability Bar + Bluff Risk Split Marker */}
+        {(() => {
+          const masteryPct =
+            skill.mastery_probability !== undefined
+              ? Math.round(skill.mastery_probability * 100)
+              : skill.verified_confidence === "HIGH"
+              ? 85
+              : skill.verified_confidence === "MEDIUM"
+              ? 60
+              : skill.verified_confidence === "LOW"
+              ? 35
+              : 15;
+
+          const claimedPct =
+            skill.claimed_level === "HIGH" ? 85 : skill.claimed_level === "MEDIUM" ? 60 : 35;
+          const bluffGap = Math.max(0, claimedPct - masteryPct);
+          const isBluffSuspect = skill.bluff_risk || bluffGap >= 25;
+
+          return (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[10px] font-mono">
+                <span className="text-zinc-400">
+                  BKT Mastery:{" "}
+                  <span className="text-zinc-200 tabular-nums font-semibold">
+                    {masteryPct}%
+                  </span>
+                </span>
+                <span className="text-zinc-400">
+                  Claimed: <span className="text-zinc-300 tabular-nums">{claimedPct}%</span>
+                  {isBluffSuspect && (
+                    <span className="text-rose-400 ml-1 font-semibold">
+                      (Δ -{bluffGap}%)
+                    </span>
+                  )}
+                </span>
+              </div>
+
+              {/* Split Marker Bar */}
+              <div className="relative w-full h-2 rounded-full bg-white/[0.04] border border-white/[0.08] overflow-hidden">
+                {/* Verified BKT mastery bar */}
+                <div
+                  className={clsx(
+                    "h-full rounded-full transition-all duration-500",
+                    isBluffSuspect
+                      ? "bg-gradient-to-r from-amber-500 to-rose-500"
+                      : masteryPct >= 70
+                      ? "bg-gradient-to-r from-indigo-500 to-emerald-400"
+                      : "bg-indigo-500"
+                  )}
+                  style={{ width: `${masteryPct}%` }}
+                />
+
+                {/* Claimed level hollow tick marker */}
+                <div
+                  className="absolute top-0 bottom-0 w-1 bg-white/70 shadow-[0_0_4px_rgba(255,255,255,0.8)] pointer-events-none"
+                  style={{ left: `calc(${claimedPct}% - 2px)` }}
+                  title={`Claimed Prior: ${claimedPct}%`}
+                />
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Action Controls & Evidence Toggle */}
         <div className="pt-2 border-t border-[#171717] flex items-center justify-between flex-wrap gap-2 text-xs">
@@ -187,7 +240,7 @@ function SkillEvidenceCard({
             )}
           >
             <Zap className="w-3.5 h-3.5" />
-            <span>⚡ Quick Skill Check</span>
+            <span>Quick Skill Check</span>
           </button>
         </div>
 
@@ -297,6 +350,11 @@ export function DigitalTwinMatrix() {
         </div>
       </div>
 
+      {/* ─── SIGNATURE CENTERPIECE: DUAL-POLYGON DIGITAL TWIN RADAR ─── */}
+      <div className="p-5 rounded-2xl bg-[#09090f]/80 border border-white/[0.08] backdrop-blur-xl codeai-shimmer-top">
+        <SkillConstellationRadar skills={skills} />
+      </div>
+
       {/* ─── METRIC COUNTERS & FILTER TABS ─── */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         {/* Filter Pills */}
@@ -354,7 +412,7 @@ export function DigitalTwinMatrix() {
 
         {/* Explanation Note */}
         <div className="text-[11px] text-[#71717A] font-mono hidden lg:block">
-          💡 Take a practice drill or interview to level up your skills.
+          Take a practice drill or interview to level up your skills.
         </div>
       </div>
 
@@ -391,7 +449,7 @@ export function DigitalTwinMatrix() {
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-[#F5F5F5] flex items-center gap-2">
-                    ⚡ Skill Verification Check
+                    Skill Verification Check
                     <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-[#F43F5E]/10 text-[#F43F5E] border border-[#F43F5E]/25 tabular-nums">
                       {bluffRiskCount || 2} SKILLS TO CHECK
                     </span>
@@ -448,7 +506,7 @@ export function DigitalTwinMatrix() {
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#F5F5F5] hover:bg-[#E4E4E7] text-[#000000] font-semibold text-xs transition-colors"
                 >
                   <Mic className="w-3.5 h-3.5" />
-                  <span>🎙️ Take Quick Skill Check</span>
+                  <span>Take Quick Skill Check</span>
                 </Link>
 
                 <button
@@ -464,7 +522,7 @@ export function DigitalTwinMatrix() {
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#121212] hover:bg-[#F43F5E]/15 border border-[#F43F5E]/35 text-[#F43F5E] font-semibold text-xs transition-colors cursor-pointer"
                 >
                   <BookOpen className="w-3.5 h-3.5" />
-                  <span>📚 Add to Study Plan</span>
+                  <span>Add to Study Plan</span>
                 </button>
               </div>
             </div>

@@ -138,7 +138,7 @@ export class VisualTelemetryAnalyzer {
         pitchScore: 0,
         symmetryScore: 0,
         centroid: { x: 0.5, y: 0.5 },
-        hudToast: "⚠️ Position face in frame",
+        hudToast: "Position face in frame",
         hudStatusColor: "rose",
       };
     }
@@ -240,16 +240,16 @@ export class VisualTelemetryAnalyzer {
 
     if (posture === "Off-Center") {
       hudStatusColor = "amber";
-      hudToast = "⚠️ Center yourself in frame";
+      hudToast = "Center yourself in frame";
     } else if (posture === "Shifting") {
       hudStatusColor = "amber";
-      hudToast = "⚠️ Keep your posture steady";
+      hudToast = "Keep posture steady";
     } else if (this.smoothEyeContact < 55) {
       hudStatusColor = "amber";
-      hudToast = "⚠️ Look toward the camera lens";
+      hudToast = "Direct gaze toward camera lens";
     } else {
       hudStatusColor = "green";
-      hudToast = "✓ Good Eye Contact & Framing";
+      hudToast = "Optimal eye contact & framing";
     }
 
     return {
@@ -266,4 +266,108 @@ export class VisualTelemetryAnalyzer {
     };
   }
 }
+
+// ─── Facial Blendshape Telemetry & Acoustic Prosody Classifier ────────────────
+
+export interface FaceBlendshapesMap {
+  browDownLeft?: number;
+  browDownRight?: number;
+  eyeSquintLeft?: number;
+  eyeSquintRight?: number;
+  mouthPressLeft?: number;
+  mouthPressRight?: number;
+  jawOpen?: number;
+  eyeLookOutLeft?: number;
+  eyeLookOutRight?: number;
+  eyeLookInLeft?: number;
+  eyeLookInRight?: number;
+  [shapeName: string]: number | undefined;
+}
+
+export interface AcousticTelemetrySnapshot {
+  rmsVolume: number;         // [0, 1] Current audio energy
+  isSpeaking: boolean;
+  pauseRatio: number;        // [0, 1] Ratio of silence in last 10 seconds
+  burstStability: number;    // [0, 1] Speech cadence consistency
+}
+
+export interface DeliveryConfidenceSnapshot {
+  overallConfidence: number; // 0 - 100
+  facialComposureScore: number; // 0 - 100
+  acousticPacingScore: number; // 0 - 100
+  gazeStabilityScore: number; // 0 - 100
+  stressAlert: boolean;
+  timestamp: number;
+}
+
+/**
+ * Computes facial composure from MediaPipe blendshape coefficients.
+ * High brow-down, mouth-press, and erratic squint indicate stress or tension.
+ */
+export function computeFacialComposure(blendshapes: FaceBlendshapesMap | null | undefined): number {
+  if (!blendshapes) return 80;
+
+  const browDown = ((blendshapes.browDownLeft || 0) + (blendshapes.browDownRight || 0)) / 2;
+  const mouthPress = ((blendshapes.mouthPressLeft || 0) + (blendshapes.mouthPressRight || 0)) / 2;
+  const eyeSquint = ((blendshapes.eyeSquintLeft || 0) + (blendshapes.eyeSquintRight || 0)) / 2;
+
+  // Stress penalty based on tension coefficients
+  const tensionScore = browDown * 0.4 + mouthPress * 0.35 + eyeSquint * 0.25;
+  const composure = 100 - tensionScore * 85;
+  return Math.min(100, Math.max(20, Math.round(composure)));
+}
+
+/**
+ * Combines facial blendshape composure, gaze tracking, posture alignment,
+ * and acoustic prosody into a single rolling delivery confidence score.
+ */
+export function computeDeliveryConfidence(params: {
+  blendshapes?: FaceBlendshapesMap | null;
+  eyeContactScore: number; // 0-100
+  isLookingAtCamera: boolean;
+  postureStatus: string;
+  acoustic?: AcousticTelemetrySnapshot;
+}): DeliveryConfidenceSnapshot {
+  const { blendshapes, eyeContactScore, isLookingAtCamera, postureStatus, acoustic } = params;
+
+  const facialComposure = computeFacialComposure(blendshapes);
+
+  const gazeScore = isLookingAtCamera
+    ? Math.min(100, eyeContactScore * 1.05)
+    : Math.max(25, eyeContactScore * 0.6);
+
+  let posturePenalty = 0;
+  if (postureStatus === "SLOUCHING_LOW") posturePenalty = 20;
+  else if (postureStatus === "HEAD_TILTED") posturePenalty = 12;
+  else if (postureStatus === "OFF_CENTER") posturePenalty = 15;
+
+  const postureScore = Math.max(30, 100 - posturePenalty);
+
+  let acousticScore = 80;
+  if (acoustic) {
+    // Optimal pause ratio is 0.15 - 0.35
+    let pauseScore = 85;
+    if (acoustic.pauseRatio > 0.60) pauseScore = 45; // excessive silence/hesitation
+    else if (acoustic.pauseRatio < 0.05) pauseScore = 60; // rushed breathless speaking
+
+    acousticScore = Math.round(pauseScore * 0.6 + (acoustic.burstStability * 100) * 0.4);
+  }
+
+  const overall = Math.round(
+    facialComposure * 0.25 +
+    gazeScore * 0.35 +
+    postureScore * 0.20 +
+    acousticScore * 0.20
+  );
+
+  return {
+    overallConfidence: Math.min(100, Math.max(10, overall)),
+    facialComposureScore: facialComposure,
+    acousticPacingScore: acousticScore,
+    gazeStabilityScore: Math.round(gazeScore),
+    stressAlert: facialComposure < 45 || gazeScore < 40,
+    timestamp: Date.now(),
+  };
+}
+
 

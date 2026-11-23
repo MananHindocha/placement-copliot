@@ -1,11 +1,13 @@
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import {
   DEMO_SESSION_COOKIE,
   hasActiveDemoSession,
   isSupabaseConfigured,
 } from "@/lib/supabase/config";
+import LandingHeroShowcase from "@/components/landing/LandingHeroShowcase";
+
+export const dynamic = "force-dynamic";
 
 export default async function Home() {
   const cookieStore = await cookies();
@@ -13,24 +15,19 @@ export default async function Home() {
     cookieStore.get(DEMO_SESSION_COOKIE)?.value
   );
 
-  if (isDemoActive) {
-    redirect("/dashboard");
-  }
+  let isLoggedIn = isDemoActive;
 
-  if (isSupabaseConfigured()) {
+  if (!isLoggedIn && isSupabaseConfigured()) {
     try {
       const supabase = await createClient();
       const {
         data: { user },
       } = await supabase.auth.getUser();
-
-      if (user) {
-        redirect("/dashboard");
-      }
+      if (user) isLoggedIn = true;
     } catch {
-      // Fall through to login when session check cannot be completed
+      // Safe fallback
     }
   }
 
-  redirect("/auth/login");
+  return <LandingHeroShowcase isLoggedIn={isLoggedIn} />;
 }

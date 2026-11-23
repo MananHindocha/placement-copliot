@@ -74,7 +74,7 @@ export default function MultiCompanyOverlapCard() {
     try {
       // 1. Inject shared milestones at top priority in readiness service
       await addReadinessMilestone({
-        title: "⚡ #1 Priority: Master PostgreSQL B-Tree Indexing & Redis Distributed State",
+        title: " #1 Priority: Master PostgreSQL B-Tree Indexing & Redis Distributed State",
         category: "skills",
         priority: "high",
         completed: false,
@@ -108,7 +108,7 @@ export default function MultiCompanyOverlapCard() {
           </div>
           <div className="space-y-1">
             <h3 className="text-base font-bold text-[#F5F5F5] tracking-tight">
-              🎯 Skills Across Saved Jobs
+               Skills Across Saved Jobs
             </h3>
             <p className="text-xs text-[#A1A1AA] leading-relaxed">
               Common technical topics across all your saved jobs to help you study efficiently.
@@ -131,12 +131,12 @@ export default function MultiCompanyOverlapCard() {
           ) : prioritized ? (
             <>
               <Check className="h-4 w-4 text-[#10B981]" />
-              <span>⚡ Common Topics Added to Study Plan!</span>
+              <span> Common Topics Added to Study Plan!</span>
             </>
           ) : (
             <>
               <Zap className="h-4 w-4" />
-              <span>⚡ Add Common Topics to Study Plan</span>
+              <span> Add Common Topics to Study Plan</span>
             </>
           )}
         </button>

@@ -535,7 +535,7 @@ export function IntegratedRobotNavigator() {
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-[#11131C]">
-            <span className="text-sm">🤖</span>
+            <span className="text-sm"></span>
           </div>
           <div className="flex items-center gap-2 truncate text-xs">
             <span className="font-semibold text-white truncate">Agent Context:</span>
@@ -548,7 +548,7 @@ export function IntegratedRobotNavigator() {
             )}
             {uploadedFileName && (
               <span className="hidden sm:inline-flex rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-300 truncate max-w-[150px]">
-                📄 {uploadedFileName}
+                 {uploadedFileName}
               </span>
             )}
             {hasExtractedResume && (
@@ -622,13 +622,13 @@ export function IntegratedRobotNavigator() {
 
       {statusMessage && (
         <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#11131C] px-4 py-2.5 text-xs text-[#8E93A6]">
-          <span>🤖 {statusMessage}</span>
+          <span> {statusMessage}</span>
           <button
             type="button"
             onClick={() => setStatusMessage(null)}
             className="ml-3 text-[#636779] hover:text-[#F5F6FF] transition-colors cursor-pointer"
           >
-            ✕
+            
           </button>
         </div>
       )}
@@ -917,7 +917,7 @@ export function IntegratedRobotNavigator() {
                               key={i}
                               className="rounded-md bg-white/[0.03] border border-white/[0.06] px-1.5 py-0.5 text-[10px] text-[#8E93A6]"
                             >
-                              ✓ {sk}
+                               {sk}
                             </span>
                           ))}
                         </div>
@@ -938,7 +938,7 @@ export function IntegratedRobotNavigator() {
                         onClick={() => router.push("/tracker")}
                         className="cursor-pointer rounded-lg border border-white/[0.08] bg-[#151824] hover:bg-[#1C2030] px-2.5 py-1 text-[11px] font-medium text-[#8E93A6] hover:text-[#F5F6FF] transition-colors"
                       >
-                        Tracked in Kanban ✓
+                        Tracked in Kanban 
                       </button>
                     </div>
                   </div>

@@ -98,27 +98,27 @@ interface LiveProjectGrillRoomProps {
 
 const ACTION_BADGE_STYLES: Record<string, { label: string; color: string }> = {
   OPENING_QUESTION: {
-    label: "⚡ Agent Action: Cross-Examining Repository Code",
+    label: " Agent Action: Cross-Examining Repository Code",
     color: "bg-indigo-500/20 text-indigo-300 border-indigo-500/40",
   },
   PROBE_CODE_EDGE_CASE: {
-    label: "🔍 Agent Action: Probing Code Edge Case & Trade-offs",
+    label: " Agent Action: Probing Code Edge Case & Trade-offs",
     color: "bg-amber-500/20 text-amber-300 border-amber-500/40",
   },
   CLARIFY_IMPLEMENTATION: {
-    label: "🔥 Agent Action: Challenging Implementation Claims",
+    label: " Agent Action: Challenging Implementation Claims",
     color: "bg-orange-500/20 text-orange-300 border-orange-500/40",
   },
   LEVEL_UP_NEXT_FILE: {
-    label: "✅ Agent Action: Verified Code Ownership • Advancing File",
+    label: " Agent Action: Verified Code Ownership • Advancing File",
     color: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40",
   },
   GIVE_HINT: {
-    label: "💡 Agent Action: Providing Directional Code Hint",
+    label: " Agent Action: Providing Directional Code Hint",
     color: "bg-cyan-500/20 text-cyan-300 border-cyan-500/40",
   },
   CONCLUDE_INTERVIEW: {
-    label: "🏁 Agent Action: Project Grill Concluded & Debrief Ready",
+    label: " Agent Action: Project Grill Concluded & Debrief Ready",
     color: "bg-purple-500/20 text-purple-300 border-purple-500/40",
   },
 };
@@ -961,7 +961,7 @@ export default function LiveProjectGrillRoom({
           ) : questions.length === 0 ? (
             <div className="p-8 rounded-2xl bg-[#0D0D0D] border border-[#1D1D1D] text-center space-y-3">
               <div className="w-12 h-12 rounded-2xl bg-[#121212] border border-[#292929] flex items-center justify-center mx-auto text-xl">
-                🔒
+                
               </div>
               <h2 className="text-base font-bold text-[#F5F5F5]">
                 Upload Your GitHub Repository Link Above to Begin
@@ -1075,7 +1075,7 @@ export default function LiveProjectGrillRoom({
                   : "bg-[#121212] text-[#A1A1AA] border-[#292929]"
               }`}
             >
-              {voiceEnabled ? "🔊 Interviewer Voice ON" : "🔇 Voice Muted"}
+              {voiceEnabled ? " Interviewer Voice ON" : " Voice Muted"}
             </button>
             {!finalReport && evalHistory.length > 0 && (
               <button
@@ -1094,7 +1094,7 @@ export default function LiveProjectGrillRoom({
         {studyPlanNotification && (
           <div className="p-4 rounded-xl bg-emerald-950/70 border border-emerald-500/50 text-emerald-200 text-xs flex items-center justify-between gap-4 shadow-lg">
             <div className="flex items-center gap-2.5">
-              <span className="text-base">✅</span>
+              <span className="text-base"></span>
               <span className="font-medium leading-relaxed">{studyPlanNotification}</span>
             </div>
             <button
@@ -1110,7 +1110,7 @@ export default function LiveProjectGrillRoom({
         {/* Honest Error Banner */}
         {errorBanner && (
           <div className="p-4 rounded-xl bg-rose-950/60 border border-rose-500/50 text-rose-200 text-sm flex items-center justify-between gap-3">
-            <span>⚠️ {errorBanner}</span>
+            <span>️ {errorBanner}</span>
             <button
               type="button"
               onClick={() => setErrorBanner(null)}
@@ -1137,7 +1137,7 @@ export default function LiveProjectGrillRoom({
                   }`}
                 >
                   <span className="text-3xl">
-                    {isAgentThinking || isRequestingHint ? "🧠" : isAgentSpeaking ? "🎙️" : "🤖"}
+                    {isAgentThinking || isRequestingHint ? "" : isAgentSpeaking ? "️" : ""}
                   </span>
                 </div>
               </div>
@@ -1220,7 +1220,7 @@ export default function LiveProjectGrillRoom({
                       className="p-3 rounded-xl bg-emerald-950/30 border border-emerald-500/30 text-xs space-y-1"
                     >
                       <div className="flex items-center justify-between font-semibold text-emerald-300">
-                        <span>📚 Added to Study Plan</span>
+                        <span> Added to Study Plan</span>
                         <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20">
                           {task.priority}
                         </span>
@@ -1249,7 +1249,7 @@ export default function LiveProjectGrillRoom({
                       </div>
                       {m.bluffRisk && (
                         <div className="text-[11px] text-amber-400 font-medium">
-                          ⚠️ Code Gap Flagged — Review edge cases &amp; real implementation details
+                          ️ Code Gap Flagged — Review edge cases &amp; real implementation details
                         </div>
                       )}
                       <p className="text-[#A1A1AA]">{m.citation}</p>
@@ -1288,7 +1288,7 @@ export default function LiveProjectGrillRoom({
                   className="w-full px-4 py-2.5 flex items-center justify-between text-xs bg-[#121212]/70 hover:bg-[#161616] transition-colors cursor-pointer"
                 >
                   <span className="font-semibold text-[#E4E4E7]">
-                    💬 Conversation &amp; Coaching History ({history.length} turns)
+                     Conversation &amp; Coaching History ({history.length} turns)
                   </span>
                   <span className="text-[#A1A1AA] flex items-center gap-1">
                     {showTranscriptDrawer ? (
@@ -1341,7 +1341,7 @@ export default function LiveProjectGrillRoom({
                               <div className="p-3 rounded-xl bg-[#080808] border border-[#292929] space-y-2 text-xs">
                                 <div className="flex items-center justify-between gap-2 flex-wrap">
                                   <span className="font-semibold text-[#F5F5F5]">
-                                    📊 Previous Answer Score:{" "}
+                                     Previous Answer Score:{" "}
                                     <span
                                       className={
                                         turn.coaching.score >= 75
@@ -1362,7 +1362,7 @@ export default function LiveProjectGrillRoom({
                                 {turn.coaching.howToImproveYourAnswer.length > 0 && (
                                   <div className="space-y-1">
                                     <div className="font-semibold text-amber-300 text-[11px]">
-                                      🛠️ How to Improve Your Previous Answer
+                                      ️ How to Improve Your Previous Answer
                                     </div>
                                     <ul className="list-disc list-inside space-y-0.5 text-[#D4D4D8] text-[11px]">
                                       {turn.coaching.howToImproveYourAnswer.map((tip, tipIdx) => (
@@ -1380,7 +1380,7 @@ export default function LiveProjectGrillRoom({
                                         key={`ok-${idx}`}
                                         className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
                                       >
-                                        ✓ {c}
+                                         {c}
                                       </span>
                                     ))}
                                     {turn.coaching.missedConcepts.slice(0, 3).map((c, idx) => (
@@ -1388,7 +1388,7 @@ export default function LiveProjectGrillRoom({
                                         key={`miss-${idx}`}
                                         className="px-2 py-0.5 rounded-full text-[10px] bg-rose-500/15 text-rose-300 border border-rose-500/30"
                                       >
-                                        ✕ Missed: {c}
+                                         Missed: {c}
                                       </span>
                                     ))}
                                   </div>
@@ -1407,7 +1407,7 @@ export default function LiveProjectGrillRoom({
                                   >
                                     {isIdealOpen
                                       ? "Hide 95/100 Model Project Defense"
-                                      : "✨ View 95/100 Model Project Defense"}
+                                      : " View 95/100 Model Project Defense"}
                                   </button>
                                   {isIdealOpen && (
                                     <p className="mt-1.5 p-2.5 rounded-lg bg-indigo-950/30 border border-indigo-500/30 text-[11px] text-indigo-100 leading-relaxed whitespace-pre-wrap">
@@ -1443,7 +1443,7 @@ export default function LiveProjectGrillRoom({
               <div className="p-4 rounded-2xl bg-cyan-950/40 border border-cyan-500/50 flex flex-wrap items-center justify-between gap-3">
                 <div className="space-y-0.5">
                   <div className="text-xs font-bold text-cyan-300">
-                    💡 30s Thinking Pause Detected — Need a Small Hint?
+                     30s Thinking Pause Detected — Need a Small Hint?
                   </div>
                   <p className="text-xs text-[#A1A1AA]">
                     Want a directional nudge inside <span className="font-mono text-[#F5F5F5]">{activeTargetFile}</span>? (Click Yes or type &ldquo;Yes&rdquo;)
@@ -1456,7 +1456,7 @@ export default function LiveProjectGrillRoom({
                     disabled={isRequestingHint}
                     className="px-3.5 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs transition cursor-pointer"
                   >
-                    {isRequestingHint ? "Generating Hint..." : "💡 Yes, Give Me a Hint"}
+                    {isRequestingHint ? "Generating Hint..." : " Yes, Give Me a Hint"}
                   </button>
                   <button
                     type="button"
@@ -1477,14 +1477,14 @@ export default function LiveProjectGrillRoom({
               <div className="p-4 rounded-2xl bg-[#0D0D0D] border border-cyan-500/40 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-cyan-300">
-                    💡 Directional Code Hint ({activeTargetFile})
+                     Directional Code Hint ({activeTargetFile})
                   </span>
                   <button
                     type="button"
                     onClick={() => speakText(activeHintBox.spokenHint)}
                     className="text-[11px] text-cyan-300 underline hover:text-white cursor-pointer"
                   >
-                    🔊 Hear Hint Again
+                     Hear Hint Again
                   </button>
                 </div>
                 <p className="text-xs text-[#F5F5F5] leading-relaxed">
@@ -1497,7 +1497,7 @@ export default function LiveProjectGrillRoom({
                         key={idx}
                         className="px-2.5 py-0.5 rounded-full text-[11px] bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
                       >
-                        🔑 {kw}
+                         {kw}
                       </span>
                     ))}
                   </div>
@@ -1511,7 +1511,7 @@ export default function LiveProjectGrillRoom({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h2 className="text-lg font-bold text-[#F5F5F5]">
-                      🏁 Project Defense Executive Debrief
+                       Project Defense Executive Debrief
                     </h2>
                     <p className="text-xs text-[#A1A1AA]">
                       Repository: <span className="font-mono text-emerald-300">{repoDisplayName}</span>
@@ -1525,7 +1525,7 @@ export default function LiveProjectGrillRoom({
                 {studyTasksAddedList.length > 0 && (
                   <div className="p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-xs text-emerald-300 space-y-1">
                     <div className="font-semibold">
-                      ✅ Study Plan Updated: Added {studyTasksAddedList.length} targeted task(s) from this Project Grill
+                       Study Plan Updated: Added {studyTasksAddedList.length} targeted task(s) from this Project Grill
                     </div>
                     <ul className="list-disc list-inside text-emerald-200/90">
                       {studyTasksAddedList.map((t) => (
@@ -1635,7 +1635,7 @@ export default function LiveProjectGrillRoom({
                       disabled={isRequestingHint || isAgentThinking}
                       className="px-2.5 py-1 rounded-lg text-xs font-medium bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 hover:bg-cyan-500/25 disabled:opacity-40 cursor-pointer"
                     >
-                      {isRequestingHint ? "Loading Hint..." : "💡 Ask for Hint"}
+                      {isRequestingHint ? "Loading Hint..." : " Ask for Hint"}
                     </button>
                   </div>
 
@@ -1655,7 +1655,7 @@ export default function LiveProjectGrillRoom({
                       ? "⏳ Transcribing Voice..."
                       : isRecording
                       ? "⏹ Stop Speaking (Transcribe)"
-                      : "🎙️ Speak Answer"}
+                      : "️ Speak Answer"}
                   </button>
                 </div>
 
@@ -1666,7 +1666,7 @@ export default function LiveProjectGrillRoom({
                       setCandidateInput(e.target.value);
                       if (idleSeconds !== 0) setIdleSeconds(0);
                     }}
-                    placeholder={`Defend your design in ${activeTargetFile} — explain invariants, edge cases, and trade-offs (or use 🎙️ Speak Answer)...`}
+                    placeholder={`Defend your design in ${activeTargetFile} — explain invariants, edge cases, and trade-offs (or use ️ Speak Answer)...`}
                     rows={4}
                     className="w-full rounded-xl bg-[#080808] border border-[#1D1D1D] p-3.5 text-sm text-[#F5F5F5] placeholder-[#52525B] focus:outline-none focus:border-[#292929]"
                   />
